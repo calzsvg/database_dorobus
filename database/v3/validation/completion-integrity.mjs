@@ -56,10 +56,10 @@ export async function verifyCompletionIntegrity({db,check,uid,other,nolic,car,id
  await check('완료 기록의 종류와 도전을 함께 위장 UPDATE해도 FK 거부',()=>trial(noop,()=>q("UPDATE dorobus.content_completions SET content_kind='quiz',source_repair_run_id=NULL WHERE user_id=$1 AND content_id=$2",[uid,ids.car.content]),'23503','completion_content_kind_fk',false));
  await check('비수리 완료에 수리 도전을 연결하는 혼합 입력 거부',()=>trial(education,f=>completion(uid,f.content,f.version,car.run.id,'quiz'),'23514','completion_repair_source_required'));
  const reward=(user,run)=>q("INSERT INTO dorobus.reward_claims(user_id,reward_key,operation_id,cell_amount,source_repair_run_id) VALUES($1,$2,$3,30,$4)",[user,'regression-'+randomUUID(),randomUUID(),run]);
- await check('약한 보상 FK 제거 후에도 다른 학생 완료 도전 보상 거부',()=>trial(noop,()=>reward(other,car.run.id),'23503','reward_must_be_finished_fk'));
- await check('약한 보상 FK 제거 후에도 미완료 도전 보상 거부',()=>trial(unfinished,run=>reward(nolic,run),'23503','reward_must_be_finished_fk'));
- await check('보상 source_phase NULL 직접 입력 우회 거부',()=>trial(unfinished,run=>q("INSERT INTO dorobus.reward_claims(user_id,reward_key,operation_id,source_repair_run_id,source_phase) VALUES($1,'invalid-phase',$2,$3,NULL)",[nolic,randomUUID(),run]),'428C9'));
- await check('같은 완료 도전에 다른 보상 키를 사용해도 중복 보상 거부',()=>trial(noop,async()=>{await reward(uid,car.run.id);await reward(uid,car.run.id);},'23505','reward_one_per_repair_run_key'));
+ await check('약한 보상 FK 제거 후에도 다른 학생 완료 도전 보상 거부',()=>trial(noop,()=>reward(other,car.run.id),'23503','reward_must_be_finished_fk',false));
+ await check('약한 보상 FK 제거 후에도 미완료 도전 보상 거부',()=>trial(unfinished,run=>reward(nolic,run),'23503','reward_must_be_finished_fk',false));
+ await check('보상 source_phase NULL 직접 입력 우회 거부',()=>trial(unfinished,run=>q("INSERT INTO dorobus.reward_claims(user_id,reward_key,operation_id,source_repair_run_id,source_phase) VALUES($1,'invalid-phase',$2,$3,NULL)",[nolic,randomUUID(),run]),'428C9',null,false));
+ await check('같은 완료 도전에 다른 보상 키를 사용해도 중복 보상 거부',()=>trial(noop,async()=>{await reward(uid,car.run.id);await reward(uid,car.run.id);},'23505','reward_one_per_repair_run_key',false));
  await check('완료의 근거 도전을 미완료로 되돌리면 참조 FK가 거부',()=>trial(noop,()=>q("UPDATE dorobus.repair_runs SET phase='investigation',completed_at=NULL,completion_request_id=NULL WHERE id=$1",[car.run.id]),'23503'));
  await check('완료의 근거 도전 삭제 거부 (소유자 DML)',()=>trial(noop,()=>q('DELETE FROM dorobus.repair_runs WHERE id=$1',[car.run.id]),'23503',null,false));
 }

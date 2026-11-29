@@ -184,12 +184,9 @@ export function createRepairService(pool,{clock=()=>new Date(),testFault=null}={
    const amount=d.reward_cell,pay=amount>0&&first.rows.length>0;
    if(pay){
     const operation=randomUUID(),rewardKey=`first:${r.content_id}`;
-    // UNIQUE 충돌을 무시하고 잔액만 올리지 않는다. 충돌은 전체 트랜잭션 실패.
-    await c.query('INSERT INTO dorobus.reward_claims(user_id,reward_key,operation_id,cell_amount,source_repair_run_id,claimed_at) VALUES($1,$2,$3,$4,$5,$6)',[actorId,rewardKey,operation,amount,runId,at]);
-    await c.query('INSERT INTO dorobus.cell_transactions(user_id,amount,reason,operation_id,created_at) VALUES($1,$2,$3,$4,$5)',[actorId,amount,'repair_reward',operation,at]);
+    // 세 보상 테이블은 DB 함수에서 원자적으로 처리한다.
+    await c.query('SELECT dorobus.grant_cell_reward($1,$2,$3,$4,$5,$6)',[actorId,rewardKey,operation,amount,runId,at]);
     if(testFault==='after-ledger')fail('TEST_INJECTED_FAILURE');
-    await c.query('INSERT INTO dorobus.wallets(user_id,balance) VALUES($1,0) ON CONFLICT(user_id) DO NOTHING',[actorId]);
-    await c.query('UPDATE dorobus.wallets SET balance=balance+$2,updated_at=$3 WHERE user_id=$1',[actorId,amount,at]);
    }
    return {runId,completedAt:at,requestId,firstCompletion:first.rows.length>0,rewardCell:pay?amount:0};
   });}
