@@ -31,8 +31,9 @@ jobs:
       # 미니PC의 보이드 서버 코드와 프롬프트. 미니PC 자동 배포가 공개 폴더(dist) 밖 ~/dorobus/void로 옮긴다
       - name: 보이드 서버 묶기
         run: |
-          mkdir -p dist/_void/server dist/_void/src/game
-          cp server/void-server.mjs server/void-demo.mjs server/auth.mjs server/repair-log.mjs dist/_void/server/
+          mkdir -p dist/_void/server dist/_void/src/game dist/_void/database/v3/growth
+          cp server/void-server.mjs server/void-demo.mjs server/auth.mjs server/repair-log.mjs server/growth-analysis.mjs server/growth-run.mjs dist/_void/server/
+          cp -r database/v3/growth/reference database/v3/growth/prompts dist/_void/database/v3/growth/
           cp src/accounts.js dist/_void/src/
           cp -r server/prompts dist/_void/server/
           cp src/game/repairCases.js src/game/friendOps.js src/game/visits.js dist/_void/src/game/

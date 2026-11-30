@@ -62,3 +62,21 @@ systemctl --user restart dorobus.service   # 로그에 db=on
 - **보상:** CELL은 게임 상태(user_game_states)에서 주므로 wallets, reward_claims, cell_transactions에는 쓰지 않는다(이중 지급 방지).
 - **wrong_hypothesis_code:** 아직 비워 둔다(게임 판정 결과에 오답 유형 코드가 없음).
 - **대화 저장:** 002 주석은 "전체 대화 저장 테이블은 만들지 않는다"였지만, 성장 보고서 설계안(6.2 messages)에 따라 011에서 대화창 내용만 추가했다.
+
+## 성장 지표 (013 growth v2, 014)
+
+팀원 growth v2 패키지는 `database/v3/growth/`(설계 README, IMPLEMENTATION, 참조 계산 코드, 분류 프롬프트, 검증 스크립트)와 `database/v3/sql/013*`에 있다.
+
+| 단계 | 어디서 | 하는 일 |
+|---|---|---|
+| 기록 순서 | 013 트리거 | 대화, 단서, 힌트, 가설, 시험에 도전별 공통 순번 `event_order`를 붙인다 |
+| 가설 입력 시점 | `/api/repair/input` | 판정 전에 순번과 시각을 예약하고, 판정 뒤 `learning_attempts.input_event_order`, `input_at`에 저장한다 |
+| 대화 | `/api/repair/message` | 아이 질문은 Gemini에 묻기 전에, 보이드 답은 도착했을 때 따로 남긴다 |
+| 시험 | `/api/repair/trial` | 작업대 시험은 `trial_kind='repair'`, 같은 시험의 직전 기록을 `baseline_trial_id`로 남긴다 |
+| 분석 | `server/growth-analysis.mjs` | 수리를 끝내면 평가 사전이 있는 사건(지금은 사파리)만 분석한다. Gemini가 발화와 보이드 답을 분류하고, 팀원 코드가 게임 기록과 대조해 다섯 축을 계산해 게시한다 |
+| 재분석 | `node server/growth-run.mjs --pending` | 실패했거나 아직 분석 안 된 도전을 다시 돌린다(새 analysis_id로 쌓임) |
+| 점수 | `dorobus.growth_axis_scores` | `score`는 등급(1~4, 성향 설명용), `score_value`는 연속 점수(1.00~4.00, 014) |
+
+- 게임에는 확인/수리 시험을 고르는 화면이 없어서, 직전 시험 뒤에 아이가 사전의 확인 방법(T)을 제안했으면 그 시험을 확인 시험으로 본다. 이 연결은 분석 입력에서만 하고 게임 기록은 바꾸지 않는다.
+- Gemini 호출 사용량(토큰, 지연 시간)은 `repair_runs.llm_usage`에 남는다. 단가를 검증하지 않아 `cost_usd`는 비워 둔다. 보이드 대화, 판정 호출은 아직 남기지 않는다.
+- 점수 구간(threshold)은 파일럿 임시값이다.

@@ -17,14 +17,22 @@ export function createRepairLog(caseId, { diagnosed = false, enabled = true } = 
     if (r.status === 200) runId = r.body.runId
     else off = true
   })
-  const send = (path, body) => {
-    chain = chain.then(() => (off || !runId ? null : post(path, { runId, ...body })))
+  // body는 함수여도 된다(앞선 요청의 응답을 써야 할 때 보낼 차례에 만든다)
+  const send = (path, body, done) => {
+    chain = chain.then(() => (off || !runId ? null : post(path, { runId, ...(typeof body === 'function' ? body() : body) }).then((r) => done?.(r))))
   }
+  let pendingInput = null
   return {
     clue: (clueKey) => send('/api/repair/clue', { clueKey }),
     notes: (notes) => send('/api/repair/notes', { notes }),
     hint: (kind, text, revealedClue = null) => send('/api/repair/hint', { kind, text, revealedClue }),
-    attempt: ({ text, evidence, verdict, model, feedback, solved }) => send('/api/repair/attempt', { text, evidence, verdict, model, feedback, solved }),
+    // 가설을 낸 순간(판정 전)에 서버 순번을 예약하고, 판정 뒤 attempt가 그 값을 함께 보낸다(성장 지표의 입력 순서)
+    input: () => send('/api/repair/input', {}, (r) => { pendingInput = r.status === 200 ? r.body : null }),
+    attempt: ({ text, evidence, verdict, model, feedback, solved }) => send('/api/repair/attempt', () => {
+      const reserved = pendingInput
+      pendingInput = null
+      return { text, evidence, verdict, model, feedback, solved, inputOrder: reserved?.inputOrder, inputAt: reserved?.inputAt }
+    }),
     rethink: () => send('/api/repair/rethink', {}),
     adjust: (settings) => send('/api/repair/adjust', { settings }),
     trial: (index, passed) => send('/api/repair/trial', { index, passed }),
@@ -32,5 +40,7 @@ export function createRepairLog(caseId, { diagnosed = false, enabled = true } = 
     // 대화창: 아이 질문(typed: 직접 입력, button: 빠른 버튼)과 보이드 답
     chat: (childText, mode, voidText, hint = false) =>
       send('/api/repair/message', { items: [{ speaker: 'child', mode, text: childText }, ...(voidText ? [{ speaker: 'void', text: voidText, hint }] : [])] }),
+    // Gemini 대답처럼 늦게 오는 보이드 답은 도착했을 때 따로 남긴다(아이 질문은 보내기 전에 chat으로 먼저 남긴다)
+    voice: (voidText) => voidText && send('/api/repair/message', { items: [{ speaker: 'void', text: voidText }] }),
   }
 }

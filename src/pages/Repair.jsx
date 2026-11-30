@@ -251,6 +251,7 @@ function CasePlay({ item, records, investigation, surface, save, onComplete, onB
     }
     if (judging) return
     setJudging(true)
+    log.current.input()
     // Gemini(개발 서버, 프롬프트 문서 기준)가 의미로 판정. 키가 없거나 오프라인이면 로컬 규칙만 쓴다
     const model = await askGemini('/api/void-judge', { caseId: item.id, known, hypothesis: text, solved: solvedProblems }, 14000)
     const result = judgeWithModel(item, text, known, model, solvedProblems)
@@ -380,6 +381,7 @@ function CasePlay({ item, records, investigation, surface, save, onComplete, onB
       pendingQuestion.current = controller
       setAsking(true)
       setChat(previous => [...previous.slice(-7), { input, reply: null }])
+      log.current.chat(input, 'typed')
       const history = chat.slice(-4).map(turn => ({ player: turn.input ?? '', void: turn.reply?.text ?? '' }))
       const result = await askGemini('/api/void-chat', { caseId: item.id, known, question: input, phase, history, solved: solvedProblems }, 14000, controller.signal)
       if (controller.signal.aborted) return
@@ -387,7 +389,7 @@ function CasePlay({ item, records, investigation, surface, save, onComplete, onB
       pendingQuestion.current = null
       setAsking(false)
       setChat(previous => [...previous.slice(0, -1), { input, reply }])
-      log.current.chat(input, 'typed', reply?.text)
+      log.current.voice(reply?.text)
       return
     }
     setChat(previous => [...previous.slice(-7), { input, reply }])

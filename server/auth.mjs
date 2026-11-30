@@ -8,6 +8,7 @@ import { promisify } from 'node:util'
 import { validateSignup } from '../src/accounts.js'
 import { applyFriendOp, FRIEND_OPS } from '../src/game/friendOps.js'
 import { createRepairLog, REPAIR_ROUTES } from './repair-log.mjs'
+import { createGrowthAnalysis } from './growth-analysis.mjs'
 
 const scryptAsync = promisify(scrypt)
 const N = 16384, R = 8, P = 1, KEY_LENGTH = 32
@@ -52,7 +53,8 @@ export function readCookie(header, name) {
   return null
 }
 
-export function createAuth(databaseUrl, { secureCookie = true } = {}) {
+// gemini: { apiKey, model } 이 있으면 수리를 끝낸 도전을 성장 지표로 분석한다(server/growth-analysis.mjs)
+export function createAuth(databaseUrl, { secureCookie = true, gemini = null } = {}) {
   if (!databaseUrl) return null
   let poolPromise
   const pool = () => (poolPromise ??= import('pg').then(({ default: pg }) => new pg.Pool({ connectionString: databaseUrl, max: 6 })))
@@ -71,6 +73,12 @@ export function createAuth(databaseUrl, { secureCookie = true } = {}) {
       client.release()
     }
   }
+
+  async function withClient(fn) {
+    const client = await (await pool()).connect()
+    try { return await fn(client) } finally { client.release() }
+  }
+  const growth = createGrowthAnalysis({ tx, withClient, apiKey: gemini?.apiKey, model: gemini?.model })
 
   // 1시간마다: 나이(009) 갱신, 끝난 세션 정리
   const hourly = () => {
@@ -200,7 +208,7 @@ export function createAuth(databaseUrl, { secureCookie = true } = {}) {
     })
   }
 
-  const actions = { login, signup, logout, session, saveState, players, friend, ...createRepairLog(tx) }
+  const actions = { login, signup, logout, session, saveState, players, friend, ...createRepairLog(tx, { onComplete: growth.schedule }) }
   // 요청 하나 처리: { status, body, cookie? }
   async function handle(route, input, token) {
     const r = ROUTES[route]
@@ -263,8 +271,8 @@ export async function serveAuth(auth, route, req, res, { check = () => true, all
 }
 
 // 개발 서버(npm run dev)용: .env.local의 DOROBUS_DATABASE_URL이 있으면 로컬 DB에 저장한다(없으면 503 → 화면은 브라우저 체험 모드).
-export function localAuth(databaseUrl) {
-  const auth = createAuth(databaseUrl, { secureCookie: false })
+export function localAuth(databaseUrl, gemini = null) {
+  const auth = createAuth(databaseUrl, { secureCookie: false, gemini })
   const check = (req) => ['127.0.0.1', '::1', '::ffff:127.0.0.1'].includes(req.socket.remoteAddress)
     && /^(127\.0\.0\.1|localhost):\d+$/.test(req.headers.host || '') && req.headers.origin === `http://${req.headers.host}`
   return {

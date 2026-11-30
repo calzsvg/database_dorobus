@@ -20,7 +20,7 @@ const DIST = resolve(process.env.DOROBUS_DIST || join(homedir(), 'dorobus', 'dis
 const ORIGINS = (process.env.DOROBUS_ORIGINS || 'https://a1doro.duckdns.org').split(',').map(origin => origin.trim()).filter(Boolean)
 const API_KEY = process.env.GEMINI_API_KEY || ''
 const MODEL = process.env.GEMINI_MODEL || DEFAULT_MODEL
-const AUTH = createAuth(process.env.DOROBUS_DATABASE_URL)
+const AUTH = createAuth(process.env.DOROBUS_DATABASE_URL, { gemini: API_KEY ? { apiKey: API_KEY, model: MODEL } : null })
 
 const TYPES = {
   '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.mjs': 'text/javascript; charset=utf-8',

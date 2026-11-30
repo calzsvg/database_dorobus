@@ -3,6 +3,8 @@
 //   팀원의 database/v3/server/repair-service.mjs는 서버가 직접 채점·진행을 막는 참조 구현이라, 게임과 판정이 어긋나지 않도록 쓰지 않았다.
 // - CELL 보상은 게임 상태(user_game_states)에서 주므로 wallets, reward_claims에는 쓰지 않는다(이중 지급 방지).
 // - 기록 실패는 게임을 멈추지 않는다(화면은 응답을 기다리지 않는다).
+// - 성장 지표(013 growth v2): 모든 기록에 서버 공통 순번(event_order)이 트리거로 붙는다. 가설은 입력 순간에 순번을 예약하고(input),
+//   판정이 끝난 뒤 저장할 때 그 순번과 시각을 함께 남긴다. 수리를 끝내면 onComplete(runId)로 분석을 시작한다(server/growth-analysis.mjs).
 import { randomUUID } from 'node:crypto'
 
 const RULE_VERSION = 'game-voidJudge'
@@ -11,7 +13,7 @@ const text = (v, max) => (typeof v === 'string' && v.trim() && v.length <= max ?
 const uuid = (v) => (typeof v === 'string' && /^[0-9a-f-]{36}$/i.test(v) ? v : null)
 const keyList = (v) => (Array.isArray(v) ? [...new Set(v.filter((k) => typeof k === 'string' && k.length <= 50))].slice(0, 20) : [])
 
-export function createRepairLog(tx) {
+export function createRepairLog(tx, { onComplete } = {}) {
   const ok = (body = {}) => ({ status: 200, body })
   const bad = { status: 400, body: {} }
   const gone = { status: 404, body: {} }
@@ -102,23 +104,44 @@ export function createRepairLog(tx) {
     })
   }
 
+  // 가설 입력 순간: 판정(Gemini)을 기다리기 전에 서버 순번과 시각을 예약한다. 판정 뒤 attempt가 이 값을 함께 보낸다
+  async function reserveInput(input, _ctx, me) {
+    const runId = uuid(input?.runId)
+    if (!runId) return bad
+    return tx(async (c) => {
+      const r = await lockRun(c, me, runId)
+      if (!r || r.phase === 'completed') return { ...gone, rollback: true }
+      const row = (await c.query('SELECT dorobus.reserve_growth_event($1) n, now() at', [runId])).rows[0]
+      return ok({ inputOrder: Number(row.n), inputAt: row.at })
+    })
+  }
+
   // 가설 제출: 게임이 내린 판정을 그대로 남긴다. 정답이면 작업대 단계로.
   async function attempt(input, _ctx, me) {
     const runId = uuid(input?.runId), answer = text(input?.text, 400), verdict = input?.verdict
     if (!runId || !answer || !VERDICTS.includes(verdict)) return bad
     const model = text(input?.model, 80)
     const feedback = typeof input?.feedback === 'string' ? input.feedback.slice(0, 1000) : null
+    const inputAt = (typeof input?.inputAt === 'string' || input?.inputAt instanceof Date) && !Number.isNaN(Date.parse(input.inputAt)) ? new Date(input.inputAt) : null
     return tx(async (c) => {
       const r = await lockRun(c, me, runId)
       if (!r || r.phase === 'completed') return { ...gone, rollback: true }
+      // 예약한 순번이 이 도전에서 발급된 것이고, 앞선 가설보다 뒤이며, 시각이 최근(15분 안)일 때만 쓴다. 아니면 비워 둔다(분석에서 재처리 대상)
+      let inputOrder = Number.isInteger(input?.inputOrder) && input.inputOrder > 0 && input.inputOrder <= Number(r.growth_event_counter) ? input.inputOrder : null
+      if (inputOrder) {
+        const last = (await c.query('SELECT max(event_order) e, max(input_event_order) i FROM dorobus.learning_attempts WHERE repair_run_id = $1', [runId])).rows[0]
+        if (inputOrder <= Number(last.e ?? 0) || inputOrder <= Number(last.i ?? 0)) inputOrder = null
+      }
+      const at = inputOrder && inputAt && inputAt <= new Date() && Date.now() - inputAt < 15 * 60000 ? inputAt : null
+      if (!at) inputOrder = null
       const known = (await c.query('SELECT clue_key FROM dorobus.repair_clue_discoveries WHERE run_id = $1', [runId])).rows.map((x) => x.clue_key)
       const evidence = keyList(input?.evidence).filter((k) => known.includes(k))
       const seq = Number((await c.query('SELECT COALESCE(max(attempt_no), 0) + 1 n FROM dorobus.learning_attempts WHERE repair_run_id = $1', [runId])).rows[0].n)
       const a = (await c.query(`INSERT INTO dorobus.learning_attempts (user_id, content_version_id, scope, answer, is_correct, request_id, repair_run_id, repair_case_role,
-          attempt_no, verdict, judge_source, rule_version, prompt_version, model_id, feedback_text)
-        VALUES ($1, $2, 'activity', $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14) RETURNING id`,
+          attempt_no, verdict, judge_source, rule_version, prompt_version, model_id, feedback_text, input_event_order, input_at)
+        VALUES ($1, $2, 'activity', $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16) RETURNING id`,
       [me.uid, r.content_version_id, { text: answer }, verdict === 'correct', randomUUID(), runId, r.case_role, seq, verdict,
-        model ? 'hybrid' : 'rule', RULE_VERSION, model ? 'server/prompts' : null, model, feedback])).rows[0]
+        model ? 'hybrid' : 'rule', RULE_VERSION, model ? 'server/prompts' : null, model, feedback, inputOrder, inputOrder ? at : null])).rows[0]
       for (const key of evidence)
         await c.query('INSERT INTO dorobus.repair_attempt_evidence (attempt_id, run_id, content_version_id, clue_key) VALUES ($1, $2, $3, $4)', [a.id, runId, r.content_version_id, key])
       // 해결한 문제: 퍼레이드는 화면이 알려 준 문제들, 나머지는 정답이면 사건의 모든 문제
@@ -131,7 +154,7 @@ export function createRepairLog(tx) {
       }
       if (verdict === 'correct') await toBench(c, runId)
       await touch(c, runId)
-      return ok({ attemptNo: seq })
+      return ok({ attemptNo: seq, attemptId: a.id })
     })
   }
 
@@ -184,10 +207,12 @@ export function createRepairLog(tx) {
       const t = (await c.query('SELECT test_key FROM dorobus.repair_tests WHERE content_version_id = $1 ORDER BY display_order OFFSET $2 LIMIT 1', [r.content_version_id, index])).rows[0]
       if (!t) return { ...bad, rollback: true }
       await toBench(c, runId)
-      await c.query(`INSERT INTO dorobus.repair_trials (run_id, content_version_id, test_key, request_id, bench_revision, settings_snapshot, passed)
-        VALUES ($1, $2, $3, $4, $5, $6, $7)`, [runId, r.content_version_id, t.test_key, randomUUID(), r.bench_revision, r.settings, input.passed])
+      // 게임 작업대에는 확인/수리를 고르는 화면이 없어 수리 시험(repair)으로 남긴다. 확인 제안과의 연결은 분석 때 한다(growth-analysis.mjs)
+      const base = (await c.query('SELECT id FROM dorobus.repair_trials WHERE run_id = $1 AND test_key = $2 ORDER BY event_order DESC NULLS LAST, tested_at DESC LIMIT 1', [runId, t.test_key])).rows[0]
+      const row = (await c.query(`INSERT INTO dorobus.repair_trials (run_id, content_version_id, test_key, request_id, bench_revision, settings_snapshot, passed, trial_kind, baseline_trial_id)
+        VALUES ($1, $2, $3, $4, $5, $6, $7, 'repair', $8) RETURNING id`, [runId, r.content_version_id, t.test_key, randomUUID(), r.bench_revision, r.settings, input.passed, base?.id ?? null])).rows[0]
       await touch(c, runId)
-      return ok()
+      return ok({ trialId: row.id })
     })
   }
 
@@ -195,6 +220,11 @@ export function createRepairLog(tx) {
   async function complete(input, _ctx, me) {
     const runId = uuid(input?.runId)
     if (!runId) return bad
+    const out = await finish(runId, me)
+    if (out.status === 200 && !out.body.already) onComplete?.(runId)
+    return out
+  }
+  async function finish(runId, me) {
     return tx(async (c) => {
       const r = await lockRun(c, me, runId)
       if (!r) return { ...gone, rollback: true }
@@ -230,19 +260,20 @@ export function createRepairLog(tx) {
       const r = await lockRun(c, me, runId)
       if (!r || r.phase === 'completed') return { ...gone, rollback: true }
       let seq = Number((await c.query('SELECT COALESCE(max(seq), 0) n FROM dorobus.repair_messages WHERE run_id = $1', [runId])).rows[0].n)
+      const ids = []
       for (const m of items)
-        await c.query(`INSERT INTO dorobus.repair_messages (run_id, content_version_id, seq, speaker, input_mode, is_hint, body, phase)
-          VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`, [runId, r.content_version_id, ++seq, m.speaker, m.speaker === 'child' ? m.mode : null, m.hint === true, m.text.trim(), r.phase])
-      return ok()
+        ids.push((await c.query(`INSERT INTO dorobus.repair_messages (run_id, content_version_id, seq, speaker, input_mode, is_hint, body, phase)
+          VALUES ($1, $2, $3, $4, $5, $6, $7, $8) RETURNING id`, [runId, r.content_version_id, ++seq, m.speaker, m.speaker === 'child' ? m.mode : null, m.hint === true, m.text.trim(), r.phase])).rows[0].id)
+      return ok({ ids })
     })
   }
 
-  return { repairStart: start, repairClue: clue, repairNotes: notes, repairHint: hint, repairAttempt: attempt, repairRethink: rethink,
+  return { repairStart: start, repairClue: clue, repairNotes: notes, repairHint: hint, repairInput: reserveInput, repairAttempt: attempt, repairRethink: rethink,
     repairAdjust: adjust, repairTrial: trial, repairComplete: complete, repairMessage: message }
 }
 
 export const REPAIR_ROUTES = {
-  '/api/repair/start': 'repairStart', '/api/repair/clue': 'repairClue', '/api/repair/notes': 'repairNotes', '/api/repair/hint': 'repairHint',
+  '/api/repair/start': 'repairStart', '/api/repair/clue': 'repairClue', '/api/repair/notes': 'repairNotes', '/api/repair/hint': 'repairHint', '/api/repair/input': 'repairInput',
   '/api/repair/attempt': 'repairAttempt', '/api/repair/rethink': 'repairRethink', '/api/repair/adjust': 'repairAdjust',
   '/api/repair/trial': 'repairTrial', '/api/repair/complete': 'repairComplete', '/api/repair/message': 'repairMessage',
 }
