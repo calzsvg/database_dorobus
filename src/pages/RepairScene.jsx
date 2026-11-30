@@ -23,6 +23,34 @@ function Caption({ x, y = 143, color = ink, children }) {
   return <text x={x} y={y} fill={color} textAnchor="middle" className="repair-scene-text">{children}</text>
 }
 
+// 장면으로 보여 주는 단서(watch)의 확대 화면. 결과를 글로 쓰지 않고 그림과 움직임으로만 보여 준다
+const easeOut = (t) => 1 - (1 - t) ** 3
+function Panel({ children, x = 96, w = 228 }) {
+  return <g>
+    <rect x={x} y="5" width={w} height="148" rx="10" fill="#fffaf0" stroke="#d9cdb4" strokeWidth="1.5" />
+    {children}
+  </g>
+}
+function Label({ x, y, children, color = '#6b6457', size = 8.5 }) {
+  return <text x={x} y={y} fill={color} fontSize={size} fontWeight="700" textAnchor="middle">{children}</text>
+}
+// 압력계: 바늘이 0에서 값까지 올라간다(0~40)
+function Gauge({ cx, cy, value, p }) {
+  const v = value * easeOut(p)
+  const angle = (-120 + (v / 40) * 240) * Math.PI / 180
+  const low = value < 20
+  return <g>
+    <circle cx={cx} cy={cy} r="17" fill="#fff" stroke={ink} strokeWidth="1.5" />
+    {[0, 10, 20, 30, 40].map(t => {
+      const a = (-120 + (t / 40) * 240) * Math.PI / 180
+      return <line key={t} x1={cx + Math.sin(a) * 13} y1={cy - Math.cos(a) * 13} x2={cx + Math.sin(a) * 16} y2={cy - Math.cos(a) * 16} stroke={ink} strokeWidth="1" />
+    })}
+    <line x1={cx} y1={cy} x2={cx + Math.sin(angle) * 12} y2={cy - Math.cos(angle) * 12} stroke={low && p > .6 ? coral : ink} strokeWidth="2.2" strokeLinecap="round" />
+    <circle cx={cx} cy={cy} r="2" fill={ink} />
+    {p > .8 && <text x={cx} y={cy + 29} textAnchor="middle" fontSize="11" fontWeight="800" fill={low ? coral : ink}>{Math.round(value)}</text>}
+  </g>
+}
+
 function positionOn(points, progress) {
   const index = Math.min(points.length - 2, Math.floor(progress * (points.length - 1)))
   const fraction = progress * (points.length - 1) - index
@@ -317,6 +345,8 @@ function Parade({ settings, trial, inspected, field, known, progress }) {
     progress * (routeTest ? settings.route ? 1 : .65 : settings.load && settings.balance ? 1 : .52),
   )
   const seen = (id) => !field || known.includes(id)
+  const view = field && PARADE_VIEWS.includes(inspected) ? inspected : null
+  const vp = trial?.kind === view ? progress : 1
   return <>
     <Road d="M125 114h127l82-18" width={9} planned={!settings.route} />
     <Road d="M35 112h89l93-26h122" width={11} />
@@ -333,8 +363,9 @@ function Parade({ settings, trial, inspected, field, known, progress }) {
       return <g key={i}><path d={`M${x - 6} ${y - 14}l${dx + 6} -21`} stroke={mint} />
         <Emoji id="1F388" x={x + dx} y={y - 40 - i % 2 * 5} size={20} /></g>
     })}
-    {seen('load') && <Caption x={105} y={142} color={settings.load && settings.balance ? mint : coral}>{settings.load ? '짐 따로 운반' : '짐과 장식을 차에 실음'}</Caption>}
-    {seen('route') && <Caption x={317} y={142} color={settings.route ? mint : coral}>{settings.route ? '우회로 연결' : '길 한가운데 무대 기둥'}</Caption>}
+    {!field && <Caption x={105} y={142} color={settings.load && settings.balance ? mint : coral}>{settings.load ? '짐 따로 운반' : '짐과 장식을 차에 실음'}</Caption>}
+    {!field && <Caption x={317} y={142} color={settings.route ? mint : coral}>{settings.route ? '우회로 연결' : '길 한가운데 무대 기둥'}</Caption>}
+    {view && <ParadeView view={view} p={vp} settings={settings} />}
   </>
 }
 
@@ -371,6 +402,8 @@ function Car({ settings, trial, inspected, field, known, progress }) {
   const tilt = (low || leaking > .3) ? (reverse ? -4 : 4) : 0
   const showPressure = !field || known.includes('pressure')
   const rear = low ? settings.tire === 0 ? 12 : settings.tire === 1 ? 20 : 40 : leaking > .3 ? 18 : 30
+  const view = field && CAR_VIEWS.includes(inspected) ? inspected : null
+  const p = trial?.kind === view ? progress : 1
   return <>
     {/* 차고 바닥의 주행 시험 선 */}
     <rect x="20" y="86" width="380" height="44" rx="6" fill="#5f5a52" opacity=".55" />
@@ -378,7 +411,6 @@ function Car({ settings, trial, inspected, field, known, progress }) {
     <g transform={`translate(${x} ${y}) rotate(${tilt})`}>
       <Emoji id="1F699" x={0} y={-6} size={58} flip={!reverse} />
     </g>
-    {(field && known.includes('look')) && <Caption x={210} y={30} color={coral}>오른쪽 뒤가 살짝 낮아 보여요</Caption>}
     {showPressure && <g>
       <Caption x={330} y={30} color={ink}>바퀴 공기압</Caption>
       {[['앞 왼', 30], ['앞 오', 30], ['뒤 왼', 30], ['뒤 오', rear]].map(([label, value], i) => (
@@ -388,9 +420,178 @@ function Car({ settings, trial, inspected, field, known, progress }) {
         </g>
       ))}
     </g>}
-    {(!field || known.includes('valve')) && <Caption x={92} y={30} color={leaky ? coral : mint}>{leaky ? '밸브 뚜껑 없음' : '새 밸브 뚜껑'}</Caption>}
-    {trial && <Caption x={210} y={150}>{reverse ? '반대 방향 주행' : longRun ? '오래 달리기' : '직진 주행'}</Caption>}
+    {!field && <Caption x={92} y={30} color={leaky ? coral : mint}>{leaky ? '밸브 뚜껑 없음' : '새 밸브 뚜껑'}</Caption>}
+    {trial && !view && <Caption x={210} y={150}>{reverse ? '반대 방향 주행' : longRun ? '오래 달리기' : '직진 주행'}</Caption>}
+    {view && <CarView view={view} p={p} rear={rear} leaky={leaky} />}
   </>
+}
+
+const PARADE_VIEWS = ['balloon', 'lights', 'load', 'power']
+function ParadeView({ view, p, settings }) {
+  const e = easeOut(p)
+  if (view === 'balloon') {
+    // 풍선 장식을 가까이서: 풍선이 한쪽에 몰려 있고 차가 그쪽으로 기운다
+    const tilt = settings.balance ? 0 : -12 * e
+    const sway = Math.sin(p * Math.PI * 4) * 2
+    return <Panel>
+      <line x1="112" y1="136" x2="308" y2="136" stroke="#8a8170" strokeWidth="2" />
+      <line x1="112" y1="96" x2={112 + 196 * Math.min(1, p * 1.6)} y2="96" stroke="#8a8170" strokeWidth="1.2" strokeDasharray="5 4" />
+      <g transform={`rotate(${tilt} 210 130)`}>
+        <Emoji id="1F69A" x={214} y={104} size={92} />
+        {[0, 1, 2, 3].map(i => {
+          const bx = settings.balance ? 168 + i * 28 : 150 + i * 9
+          const by = 40 - (i % 2) * 10 + sway
+          return <g key={i}>
+            <path d={`M${bx} ${by + 9} Q${bx + 4} ${by + 30} ${settings.balance ? bx : 192} 92`} fill="none" stroke={mint} strokeWidth="1.2" />
+            <Emoji id="1F388" x={bx} y={by} size={24} />
+          </g>
+        })}
+      </g>
+      <Label x={135} y={148}>왼쪽</Label><Label x={285} y={148}>오른쪽</Label>
+    </Panel>
+  }
+  if (view === 'lights') {
+    // 무대 조명: 새 장비가 켜질 때마다 기존 조명이 어두워진다
+    const pulse = Math.floor(p * 14) % 2 === 0
+    return <Panel>
+      <Emoji id="1F3AA" x={170} y={92} size={74} />
+      {[132, 170, 208].map((x, i) => {
+        const on = settings.power || !pulse || i === 1
+        return <g key={x}>
+          <Sprite name={on ? 'industrial_040' : 'industrial_039'} x={x - 9} y={18} w={18} opacity={on ? 1 : .35} />
+          {on && <circle cx={x} cy={36} r="9" fill="#ffe08a" opacity=".35" />}
+        </g>
+      })}
+      <g opacity={.35 + .65 * e}>
+        <Emoji id="1F4A1" x={270} y={70} size={34} />
+        {!settings.power && pulse && <circle cx="270" cy="70" r="24" fill="#ffe08a" opacity=".45" />}
+        <Label x={270} y={102} color={ink}>새 장비</Label>
+      </g>
+    </Panel>
+  }
+  if (view === 'load') {
+    // 차량 저울: 무게 막대가 기준선을 넘는지, 왼쪽과 오른쪽 무게를 비교
+    const total = settings.load ? 1 : 1.5
+    const left = settings.balance ? 50 : 70
+    const bar = Math.min(1.6, total * e)
+    return <Panel>
+      <rect x="112" y="18" width="18" height="120" rx="4" fill="#efe7d6" stroke={ink} />
+      <rect x="114" y={136 - 74 * bar} width="14" height={74 * bar} rx="3" fill={total > 1 ? coral : mint} />
+      <line x1="106" y1="62" x2="136" y2="62" stroke={ink} strokeWidth="1.5" strokeDasharray="3 2" />
+      <Label x={150} y={65} color={ink}>기준</Label>
+      <Emoji id="1F69A" x={222} y={66} size={60} />
+      <rect x="160" y="94" width="124" height="8" rx="3" fill="#8a8170" />
+      <rect x="170" y="112" width="104" height="14" rx="4" fill="#efe7d6" stroke={ink} />
+      <rect x="171" y="113" width={102 * (left / 100) * e} height="12" rx="3" fill={left > 55 ? coral : mint} />
+      <line x1="222" y1="108" x2="222" y2="130" stroke={ink} strokeWidth="1.5" />
+      <Label x={180} y={142}>왼쪽</Label><Label x={264} y={142}>오른쪽</Label>
+      {p > .85 && <><Label x={196} y={124} color="#fff" size={9}>{left}%</Label><Label x={250} y={124} color={ink} size={9}>{100 - left}%</Label></>}
+    </Panel>
+  }
+  if (view === 'power') {
+    // 전선 따라가기: 전기 빛이 흐르는 길. 한 전선이 갈라져 무대 조명과 새 장비로 같이 간다
+    const shared = !settings.power
+    const main = [[118, 128], [190, 128]]
+    const toLamp = [[190, 128], [190, 50], [262, 50]]
+    const toNew = [[190, 128], [262, 128]]
+    const t = (p * 2) % 1
+    const dot = t < .4 ? positionOn(main, t / .4) : positionOn(t < .7 || !shared ? toLamp : toNew, (t < .7 ? (t - .4) / .3 : (t - .7) / .3))
+    return <Panel>
+      <Emoji id="1F50C" x={112} y={128} size={22} />
+      <path d="M118 128H190V50H262" fill="none" stroke="#3b3a36" strokeWidth="3" />
+      {shared && <path d="M190 128H262" fill="none" stroke="#3b3a36" strokeWidth="3" opacity={.3 + .7 * e} />}
+      <Sprite name={shared && t >= .7 ? 'industrial_039' : 'industrial_040'} x={262} y={40} w={20} opacity={shared && t >= .7 ? .4 : 1} />
+      <Label x={272} y={76}>무대 조명</Label>
+      {shared && <g opacity={.3 + .7 * e}><Emoji id="1F4A1" x={276} y={128} size={26} /><Label x={276} y={148}>새 장비</Label></g>}
+      <circle cx={dot[0]} cy={dot[1]} r="5" fill="#ffd34d" stroke="#e0a800" />
+    </Panel>
+  }
+  return null
+}
+
+const CAR_VIEWS = ['look', 'steer', 'battery', 'pressure', 'valve', 'log']
+function CarView({ view, p, rear, leaky }) {
+  const e = easeOut(p)
+  if (view === 'look') return <Panel>
+    {/* 차 뒤에서 본 모습: 점선(수평)과 차 지붕을 비교한다 */}
+    <line x1="120" y1="61" x2={120 + 180 * Math.min(1, p * 1.6)} y2="61" stroke="#8a8170" strokeWidth="1.5" strokeDasharray="5 4" />
+    <line x1="130" y1="137" x2="290" y2="137" stroke="#8a8170" strokeWidth="2" />
+    <g transform={`rotate(${5 * e} 210 100)`}>
+      <rect x="150" y="62" width="120" height="46" rx="10" fill="#7FB4EA" stroke={ink} strokeWidth="1.5" />
+      <rect x="165" y="70" width="90" height="16" rx="4" fill="#dbeefa" />
+      <rect x="155" y="92" width="13" height="7" rx="2" fill={coral} />
+      <rect x="252" y="92" width="13" height="7" rx="2" fill={coral} />
+      <rect x="150" y="103" width="120" height="7" rx="3" fill="#5a6b80" />
+    </g>
+    <ellipse cx="166" cy="123" rx="13" ry="13" fill="#2b2f3a" />
+    <ellipse cx="254" cy={124 + 2.5 * e} rx={13 + 3 * e} ry={13 - 3.5 * e} fill="#2b2f3a" />
+    <Label x={166} y={150}>왼쪽</Label><Label x={254} y={150}>오른쪽</Label>
+  </Panel>
+  if (view === 'steer') {
+    const turn = Math.sin(p * Math.PI * 2) * 35
+    return <Panel>
+      <g transform={`rotate(${turn} 160 82)`}>
+        <circle cx="160" cy="82" r="27" fill="none" stroke={ink} strokeWidth="6" />
+        <line x1="133" y1="82" x2="187" y2="82" stroke={ink} strokeWidth="4" />
+        <line x1="160" y1="82" x2="160" y2="109" stroke={ink} strokeWidth="4" />
+        <circle cx="160" cy="82" r="6" fill={ink} />
+      </g>
+      <rect x="236" y="28" width="66" height="108" rx="14" fill="#7FB4EA" opacity=".35" stroke={ink} />
+      <Label x={269} y={20}>앞</Label>
+      {[[232, 52], [306, 52]].map(([cx, cy]) => <rect key={cx} x={cx - 4} y={cy - 10} width="8" height="20" rx="2" fill="#2b2f3a" transform={`rotate(${turn * .7} ${cx} ${cy})`} />)}
+      {[[232, 112], [306, 112]].map(([cx, cy]) => <rect key={cx} x={cx - 4} y={cy - 10} width="8" height="20" rx="2" fill="#2b2f3a" />)}
+    </Panel>
+  }
+  if (view === 'battery') return <Panel>
+    <rect x="160" y="50" width="90" height="54" rx="7" fill="#fff" stroke={ink} strokeWidth="2" />
+    <rect x="250" y="66" width="8" height="22" rx="2" fill={ink} />
+    {[0, 1, 2, 3, 4].map(i => <rect key={i} x={166 + i * 16.5} y="56" width="13" height="42" rx="2" fill={mint} opacity={e * 5 > i + .5 ? 1 : .12} />)}
+  </Panel>
+  if (view === 'pressure') return <Panel>
+    <rect x="186" y="30" width="48" height="104" rx="12" fill="#7FB4EA" opacity=".35" stroke={ink} />
+    <Label x={210} y={22}>앞</Label>
+    <Gauge cx={146} cy={50} value={30} p={p} /><Gauge cx={274} cy={50} value={30} p={p} />
+    <Gauge cx={146} cy={108} value={30} p={p} /><Gauge cx={274} cy={108} value={rear} p={p} />
+  </Panel>
+  if (view === 'valve') return <Panel>
+    {/* 바퀴를 가까이서: 공기 넣는 곳(밸브) */}
+    <circle cx="178" cy="84" r="52" fill="#2b2f3a" />
+    <circle cx="178" cy="84" r="31" fill="#9aa3ad" />
+    <circle cx="178" cy="84" r="10" fill="#5a6370" />
+    <line x1="197" y1="62" x2="212" y2="47" stroke="#c9ced4" strokeWidth="6" strokeLinecap="round" />
+    {!leaky && <rect x="208" y="38" width="10" height="10" rx="2" fill={mint} transform="rotate(45 213 43)" />}
+    {leaky && [0, 1, 2, 3].map(i => {
+      const t = (p * 2.5 + i / 4) % 1
+      return <circle key={i} cx={214 + t * 56} cy={45 - t * 24} r={2.5 + t * 7} fill="#cfe8f7" opacity={(1 - t) * .9} />
+    })}
+    {leaky && <text x="262" y="34" fontSize="12" fontWeight="800" fill={ink} opacity={.45 + .55 * Math.abs(Math.sin(p * 18))}>쉬익…</text>}
+    {/* 비교: 다른 바퀴의 밸브 (뚜껑이 끼워져 있다) */}
+    <g opacity={e}>
+      <circle cx="282" cy="112" r="24" fill="#2b2f3a" />
+      <circle cx="282" cy="112" r="14" fill="#9aa3ad" />
+      <line x1="291" y1="102" x2="298" y2="95" stroke="#c9ced4" strokeWidth="3.5" strokeLinecap="round" />
+      <rect x="295" y="88" width="7" height="7" rx="1.5" fill="#d6a14f" transform="rotate(45 298.5 91.5)" />
+      <Label x={282} y={148}>다른 바퀴</Label>
+    </g>
+  </Panel>
+  if (view === 'log') {
+    const today = new Date()
+    const last = new Date(today.getFullYear() - 1, today.getMonth(), today.getDate())
+    const day = (d) => `${d.getFullYear()}. ${d.getMonth() + 1}. ${d.getDate()}`
+    return <Panel>
+      <g transform={`translate(0 ${(1 - e) * 18})`} opacity={e}>
+        <rect x="140" y="14" width="140" height="130" rx="6" fill="#fff" stroke={ink} strokeWidth="1.5" />
+        <rect x="140" y="14" width="140" height="20" rx="6" fill="#f0e3c4" />
+        <text x="210" y="28" textAnchor="middle" fontSize="10" fontWeight="800" fill={ink}>자동차 정비 수첩</text>
+        <text x="152" y="56" fontSize="9" fill="#6b6457">바퀴 공기 넣은 날</text>
+        <text x="152" y="72" fontSize="12" fontWeight="800" fill={ink}>{day(last)}</text>
+        <line x1="150" y1="84" x2="270" y2="84" stroke="#e5dccb" />
+        <text x="152" y="102" fontSize="9" fill="#6b6457">오늘</text>
+        <text x="152" y="118" fontSize="12" fontWeight="800" fill={ink}>{day(today)}</text>
+      </g>
+    </Panel>
+  }
+  return null
 }
 
 const scenes = { food: Food, carousel: Carousel, safari: Safari, viking: Viking, coaster: Coaster, sign: Sign, parade: Parade, delivery: Delivery, car: Car }

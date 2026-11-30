@@ -104,9 +104,11 @@ function CasePlay({ item, records, investigation, surface, save, onComplete, onB
   const chatLogRef = useRef(null)
   const questionRef = useRef(null)
   // 수첩에는 누가 한 말인지 함께 적는다
-  const facts = Object.fromEntries(item.clueList.map(clue => [clue.id, clue.npc ? `${clue.npc}: ${clue.fact}` : clue.fact]))
+  // 장면으로 보여 주는 단서(watch)는 결과 대신 무엇을 해 봤는지만 적는다. 본 내용은 아이가 '내 생각'에 직접 쓴다
+  const facts = Object.fromEntries(item.clueList.map(clue => [clue.id, clue.watch ? `👀 ${clue.label}` : clue.npc ? `${clue.npc}: ${clue.fact}` : clue.fact]))
   const owned = ownedParts(records)
   const noteCount = known.length
+  const watchOf = (id) => item.clueList.find(clue => clue.id === id && clue.watch)
   const canHypothesize = known.length >= MIN_OBSERVATIONS
   const inWorld = surface === 'world'
   const licensed = hasRemoteRepairLicense(records)
@@ -155,19 +157,20 @@ function CasePlay({ item, records, investigation, surface, save, onComplete, onB
   }
   const voidSays = (text, input = null) => setChat(previous => [...previous.slice(-7), { input, reply: { text } }])
 
-  const record = (clue) => {
+  const record = (clue, after = null) => {
     if (!known.includes(clue.id)) {
       const next = [...known, clue.id]
       setKnown(next)
       save({ known: next })
       log.current.clue(clue.id)
     }
-    say(clue.fact, clue.npc ?? null)
+    if (after) say(after)
+    else say(clue.fact, clue.npc ?? null)
   }
-  const animate = (ok, done, kind, index) => {
+  const animate = (ok, done, kind, index, ms = null) => {
     if (running) return
     setRunning(true)
-    const duration = item.id === 'food' || item.id === 'coaster' ? 3000 : 2200
+    const duration = ms ?? (item.id === 'food' || item.id === 'coaster' ? 3000 : 2200)
     const run = { start: performance.now(), duration, ok, kind, index }
     setTrial(run)
     timer.current = window.setTimeout(() => {
@@ -177,6 +180,12 @@ function CasePlay({ item, records, investigation, surface, save, onComplete, onB
   }
   const inspect = (clue) => {
     setInspected(clue.id)
+    if (clue.watch) {
+      // 말로 결과를 알려 주지 않고 장면을 보여 준다. 끝나면 무엇을 봤는지 적어 보게 한다
+      say(clue.watch.prompt)
+      animate(false, () => record(clue, known.includes(clue.id) ? '다시 봤어. 아까 적은 것과 같았어?' : '무엇을 봤어? 수첩에 본 것을 적어 두자.'), clue.id, null, clue.watch.ms)
+      return
+    }
     if (ANIMATED.includes(clue.id) || (item.id === 'food' && clue.id === 'delay') || (item.id === 'parade' && ['route', 'hill'].includes(clue.id))) {
       say(item.id === 'food' ? '투입구 바로 아래를 봐. 재료가 하나씩 떨어져.' : '움직임이 달라지는 순간을 눈여겨봐.')
       animate(clue.id === 'kids', () => record(clue), clue.id)
@@ -457,11 +466,12 @@ function CasePlay({ item, records, investigation, surface, save, onComplete, onB
             {myHypothesis && <div className="repair-my-hypothesis"><b>내 가설</b><p>{myHypothesis.text}</p></div>}
             {known.length ? <ul className="repair-note-list">{known.map(id => (
               <li key={id}>
-                <p className="repair-note-fact">{facts[id]}</p>
+                <p className="repair-note-fact">{facts[id]}
+                  {watchOf(id) && <button className="repair-text-button repair-note-replay" disabled={running || phase !== 'field'} onClick={() => inspect(watchOf(id))}>다시 보기</button>}</p>
                 <textarea
                   className="repair-note-thought"
                   aria-label="이 관찰에 대한 내 생각"
-                  placeholder="이걸 보고 어떤 생각이 들었어? (예: 왜 그럴까? 다른 곳과 뭐가 달라?)"
+                  placeholder={watchOf(id) ? '무엇을 봤어? 본 것을 내 말로 적어 봐. (예: 어디가, 어떻게 달랐어?)' : '이걸 보고 어떤 생각이 들었어? (예: 왜 그럴까? 다른 곳과 뭐가 달라?)'}
                   value={thoughts[id] ?? ''}
                   maxLength={200}
                   rows={2}
