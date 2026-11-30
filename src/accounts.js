@@ -1,18 +1,20 @@
 // 체험용 계정. 프론트엔드에만 있는 데모 데이터라 실제 보안은 없다.
 // 실제 서비스로 옮길 때는 서버(DB)에서 비밀번호 해시로 확인해야 한다.
-// 발표 시연 단계. demoPark: 시연 계정은 상점 재개장 전에도 테마파크 운영(어트랙션 강화, 시설 설치)을 열어 둔다
+// 발표 시연 단계. 시연 계정(d1, d2)은 아래 두 시연만 한다.
+const FESTIVAL_DONE = { car: true, carousel: true, safari: true, food: true, viking: true, coaster: true, sign: true }
 export const DEMO_STAGES = {
-  // 처음부터: 첫 수업도 듣기 전 (CELL, 가구, 출석, 퀘스트 기록까지 모두 처음 상태)
+  // 처음부터: 자일로에게 자동차를 받기 전
   start: { demoPark: true },
-  // 시연 ① 마이룸: 자동차 점검을 마치고 운전면허증을 받기 직전 → 받침대에서 면허증 GET
-  license: { classDone: true, introSeen: true, carCheckDone: true, demoPark: true },
-  // 시연 ② 하모니아 광장: 멜로디 복원, 하모니아 수리까지 끝나고 광장 전등 연결 직전 → 전등 연결 미션 → 옆의 방문객 요청 → 바로 어트랙션 강화와 설치
-  lights: {
-    classDone: true, introSeen: true, carCheckDone: true, licenseGot: true, licenseDate: '2026-10-21',
-    caveIntroSeen: true, diaryFound: true, caveCleared: true, plazaOpen: true, harmoniaRestored: true,
-    demoPark: true,
+  // 시연 ① 마이룸: 자동차를 받았고 아직 고치기 전 → 자동차 수리 미션 → 운전면허증
+  license: { introSeen: true, demoPark: true },
+  // 시연 ② 축제 무대: 면허를 받고 축제 사건 6개를 마친 상태 → 개막 퍼레이드 대작전 → 원격 수리 자격증
+  parade: {
+    introSeen: true, carCheckDone: true, licenseGot: true, licenseDate: '2026-11-20',
+    festivalRepairs: FESTIVAL_DONE, demoPark: true,
   },
 }
+// 시연 계정이 바로 갈 수 있는 장면 (game/demo.js SCENES의 id)
+export const DEMO_SCENES = ['license', 'parade']
 
 // birthDate는 DB(users.birth_date 필수)에 넣기 위한 체험용 임의 값이다.
 // DB에 연결되면 로그인 시 이름·역할·생년월일은 DB 값을 쓰고, level·cell·preset 같은 게임 설정만 여기 값을 쓴다.
@@ -23,9 +25,9 @@ export const ACCOUNTS = [
   { id: 'a4', password: '1234', birthDate: '2016-01-09', role: 'student', name: 'A4 학생', level: 1, cell: 800 },
   { id: 'a5', password: '1234', birthDate: '2014-09-30', role: 'student', name: 'A5 학생', level: 2, cell: 1200 },
   { id: 't1', password: '1234', birthDate: '1990-05-17', role: 'teacher', name: 'T1 강사', level: 5, cell: 5000 },
-  // 발표 시연용: 처음 로그인하면 시연 ① 상태로 시작. 프로필 메뉴에서 시연 ①, ② 상태로 바로 바꿀 수 있다
+  // 발표 시연용: d1은 시연 ① 운전면허, d2는 시연 ② 퍼레이드 상태로 시작. 프로필 메뉴와 🎬 버튼으로 두 시연 사이를 오갈 수 있다
   { id: 'd1', password: '1234', birthDate: '2015-04-01', role: 'student', name: '시연 학생 1', level: 1, cell: 3000, preset: DEMO_STAGES.license },
-  { id: 'd2', password: '1234', birthDate: '2014-10-10', role: 'student', name: '시연 학생 2', level: 2, cell: 3000, preset: DEMO_STAGES.license },
+  { id: 'd2', password: '1234', birthDate: '2014-10-10', role: 'student', name: '시연 학생 2', level: 2, cell: 3000, preset: DEMO_STAGES.parade },
 ]
 
 // 회원가입 규칙. DB의 dorobus.register_user / dorobus.age_on과 같은 기준을 쓴다.

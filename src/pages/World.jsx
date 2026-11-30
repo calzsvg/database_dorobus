@@ -46,7 +46,7 @@ const XYLO_POS = [7, 0, 52]
 const NATY_POS = [-6, 3, 24]
 const CODEX_POS = [-26.5, 0, 51.5] // 회전목마 오른편, 안내판 정리 지점에서 정면
 // 어디서 나왔는지에 따라 시작 위치 [x, z, 바라보는 방향]. 방향 π = 북쪽(하모니아 쪽), 0 = 남쪽
-const SPAWNS = { myroom: [0, 54, Math.PI], cave: [44, -56, 0], plaza: [0, 22, 0], carousel: [-34, 63, Math.PI] }
+const SPAWNS = { myroom: [0, 54, Math.PI], cave: [44, -56, 0], plaza: [0, 22, 0], carousel: [-34, 63, Math.PI], parade: [-13, -33, Math.PI] }
 
 // 상호작용 지점: 각 장소의 입구 앞
 // 바깥쪽 명소: 둘러보기 대화만 있다

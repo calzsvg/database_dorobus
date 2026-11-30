@@ -63,6 +63,14 @@ export const SCENES = [
     ],
   },
   {
+    id: 'parade', label: '개막 퍼레이드 대작전', before: null, to: '/world', from: 'parade', tag: '시연 ②',
+    recap: [
+      { text: '(운전면허증을 받고 도로랜드로 나가, 축제 시설 6곳의 고장을 하나씩 고쳤다.)' },
+      { who: '보이드', text: '회전목마, 사파리, 푸드코트, 바이킹, 롤러코스터, 전광판까지 다 고쳤어! 이제 개막 퍼레이드만 남았어.' },
+      { who: '보이드', text: '그런데 리허설 구간에서 문제가 한꺼번에 생겼대. 축제 무대 앞에서 R을 눌러 조사해 보자!' },
+    ],
+  },
+  {
     id: 'cave', label: '동굴 탐험 (일기장)', before: 'diaryFound', to: '/cave',
     recap: [
       { text: '(운전면허증을 받고, 지도에 그려진 낯선 문양을 따라 북동쪽 산으로 달렸다.)' },

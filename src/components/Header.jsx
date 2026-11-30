@@ -69,8 +69,8 @@ export default function Header({ active = '대시보드' }) {
                 {user.preset ? (
                   <>
                     <button className="menu-plain" onClick={() => { resetProgress('start'); setMenu(false) }}>🔄 처음부터 다시 시작</button>
-                    <button className="menu-plain" onClick={() => { setMenu(false); window.dispatchEvent(new CustomEvent('demo-jump', { detail: { scene: 'license', reset: 'license' } })) }}>시연 ① 운전면허 받기 직전 (마이룸)</button>
-                    <button className="menu-plain" onClick={() => { setMenu(false); window.dispatchEvent(new CustomEvent('demo-jump', { detail: { scene: 'lights', reset: 'lights' } })) }}>시연 ② 조명 미션 직전 (광장)</button>
+                    <button className="menu-plain" onClick={() => { setMenu(false); window.dispatchEvent(new CustomEvent('demo-jump', { detail: { scene: 'license', reset: 'license' } })) }}>시연 ① 자동차 수리, 운전면허 (마이룸)</button>
+                    <button className="menu-plain" onClick={() => { setMenu(false); window.dispatchEvent(new CustomEvent('demo-jump', { detail: { scene: 'parade', reset: 'parade' } })) }}>시연 ② 개막 퍼레이드 (축제 무대)</button>
                   </>
                 ) : (
                   <button className="menu-plain" onClick={() => { resetProgress(); setMenu(false) }}>모험 처음부터 (체험용)</button>
