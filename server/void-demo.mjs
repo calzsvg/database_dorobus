@@ -120,16 +120,23 @@ export async function voidChat({ apiKey, model = DEFAULT_MODEL, input, age = nul
     : []
   const result = await callGemini({
     apiKey, model, fetcher,
-    system: `${PROMPTS[item.id]}\n${GAME_RULES}\n- 지금 단계: ${input.phase === 'bench' ? '2D 작업대에서 부품을 조정하고 시험하는 중. 정답 설정값은 알려주지 말고, 가설에 따라 무엇을 바꿔 시험할지 생각하게 하세요.' : '현장 조사 중.'}${ageRule(age)}`,
+    system: `${PROMPTS[item.id]}\n${GAME_RULES}\n- 지금 단계: ${input.phase === 'bench' ? '2D 작업대에서 부품을 조정하고 시험하는 중. 정답 설정값은 알려주지 말고, 가설에 따라 무엇을 바꿔 시험할지 생각하게 하세요.' : '현장 조사 중.'}
+- lead는 화면 연출(카메라 줌)에만 쓰는 표시입니다. 플레이어의 이번 말이 문서의 진짜 원인 쪽을 짚거나 그쪽을 확인하려 하면 cause, 문서의 오답 원인(다른 원인)을 의심하면 wrong, 인사나 증상 되묻기처럼 어느 쪽도 아니면 none. lead를 정했다고 reply에서 정답을 말하지는 마세요.${ageRule(age)}`,
     payload: { observed, actions, history, question: input.question.trim() },
-    schema: { type: 'object', properties: { reply: { type: 'string' } }, required: ['reply'] },
+    schema: {
+      type: 'object',
+      properties: { reply: { type: 'string' }, lead: { type: 'string', enum: ['cause', 'wrong', 'none'] } },
+      required: ['reply', 'lead'],
+    },
   })
   const reply = clean(result?.reply)
   if (!reply) return null
+  // 줌 연출 표시(cause 줌인 / wrong 줌아웃 / none 반응 없음). 모르는 값이면 none
+  const lead = ['cause', 'wrong'].includes(result.lead) ? result.lead : 'none'
   if (leaksAnswer(item, reply, { phase: input.phase, allowProblems: Array.isArray(input.solved) ? input.solved : [] })) {
-    return { reply: input.phase === 'bench' ? SAFE_BENCH : SAFE_REPLY, guarded: true }
+    return { reply: input.phase === 'bench' ? SAFE_BENCH : SAFE_REPLY, guarded: true, lead }
   }
-  return { reply }
+  return { reply, lead }
 }
 
 // 가설 판정: 문서의 정답 판정 기준(정답, 부분 정답, 오답)에 따라 의미로 판단하고, 보이드의 대답도 함께 만든다

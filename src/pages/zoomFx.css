@@ -1,0 +1,14 @@
+/* 확대 연출(ZoomLayer) 보조 스타일. Repair.jsx에서 import './zoomFx.css' */
+
+/* 줌아웃(틀린 판정) 때 장면이 잠깐 흐려진다. RepairScene의 무대 svg에 data-dim이 붙는다 */
+.repair-stage-main { transition: filter .3s; }
+.repair-stage-main[data-dim] { filter: drop-shadow(0 18px 30px #2b211a40) grayscale(.7) blur(.6px); }
+
+/* 가설 창이 장면 가운데를 가리지 않게 오른쪽(대화창 자리)에 띄우고 배경을 옅게 한다.
+   연출을 켠 사건의 가설 창 .repair-overlay에 repair-overlay-side를 같이 붙인다 */
+.repair-overlay-side { place-items: center end; padding-right: var(--gap); background: #1f1a1426; }
+.repair-overlay-side .repair-overlay-card { width: min(var(--side), calc(100% - 2rem)); max-height: calc(100% - 2rem); overflow: auto; }
+@media (max-width: 760px) {
+  .repair-overlay-side { place-items: end center; padding: 0 0 var(--gap); }
+  .repair-overlay-side .repair-overlay-card { width: calc(100% - 2rem); max-height: 52%; }
+}

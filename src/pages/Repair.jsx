@@ -8,6 +8,9 @@ import RepairScene from './RepairScene.jsx'
 import FixMission from '../missions/FixMission.jsx'
 import { BREAKABLE, pendingFaults } from '../game/daily.js'
 import './repair.css'
+import './zoomFx.css'
+import { useZoomFx } from '../game/zoomFx.js'
+import { ZOOM_CASES, effectForChat, effectForVerdict } from '../game/zoomTriggers.js'
 
 const ART = `${import.meta.env.BASE_URL}repair/openmoji/`
 const CATEGORY = ['관찰', '질문', '점검', '기록']
@@ -93,6 +96,9 @@ function CasePlay({ item, records, investigation, surface, save, onComplete, onB
   const [trial, setTrial] = useState(null)
   const [inspected, setInspected] = useState(null)
   const [running, setRunning] = useState(false)
+  // 확대 연출(ZOOM_CASES에 든 사건만): 대화창은 줌인/줌아웃, 가설 판정은 줌인/줌아웃/정답 연출(반짝이)
+  const zoomOn = ZOOM_CASES.includes(item.id)
+  const { fx: zoomFx, pulse, celebrate } = useZoomFx()
   const timer = useRef(null)
   // 행동 기록(서버 DB). 이미 끝낸 사건을 다시 보는 경우는 기록하지 않는다
   const log = useRef(null)
@@ -263,6 +269,8 @@ function CasePlay({ item, records, investigation, surface, save, onComplete, onB
     save({ tries: nextTries, draft: text, solvedProblems: solved })
     setChat(previous => [...previous.slice(-7), { input: text, reply: { text: result.text } }])
     log.current.attempt({ text, evidence, verdict: result.verdict, model: model?.model ?? null, feedback: result.text, solved })
+    const effect = zoomOn ? effectForVerdict(item, result, solvedProblems) : null
+    if (effect === 'in' || effect === 'out') pulse(effect === 'in')
     if (result.verdict !== 'correct') {
       const missCount = misses + 1
       setMisses(missCount)
@@ -274,16 +282,25 @@ function CasePlay({ item, records, investigation, surface, save, onComplete, onB
     pendingQuestion.current?.abort()
     pendingQuestion.current = null
     setAsking(false)
-    setTrial(null)
     const next = { text, evidence }
     setMyHypothesis(next)
     save({ diagnosed: true, hypothesis: next, tries: nextTries, solvedProblems: solved })
     setVerdict(null)
     setMisses(0)
     setGuessing(false)
-    setPhase('bench')
-    voidSays(item.lines.toBench)
-    say(`${item.lines.correct} ${item.lines.toBench}`)
+    const toBench = () => {
+      setTrial(null)
+      setPhase('bench')
+      voidSays(item.lines.toBench)
+      say(`${item.lines.correct} ${item.lines.toBench}`)
+    }
+    if (effect !== 'celebrate') return toBench()
+    // 정답 연출이 끝나면 작업대로. 연출 중에는 조사 버튼을 잠근다
+    setRunning(true)
+    celebrate(() => {
+      setRunning(false)
+      toBench()
+    })
   }
   // 시험이 생각대로 안 되면 다시 현장으로 돌아가 관찰하고 가설을 고칠 수 있다
   const rethink = () => {
@@ -386,6 +403,9 @@ function CasePlay({ item, records, investigation, surface, save, onComplete, onB
       const result = await askGemini('/api/void-chat', { caseId: item.id, known, question: input, phase, history, solved: solvedProblems }, 14000, controller.signal)
       if (controller.signal.aborted) return
       if (result?.reply) reply = { text: result.reply }
+      // 확대 연출: 리코 답이 올 때 Gemini 표시(lead)대로 줌인/줌아웃(현장 조사 중에만)
+      const chatEffect = zoomOn && phase === 'field' ? effectForChat(result?.lead) : null
+      if (chatEffect) pulse(chatEffect === 'in')
       pendingQuestion.current = null
       setAsking(false)
       setChat(previous => [...previous.slice(0, -1), { input, reply }])
@@ -404,7 +424,7 @@ function CasePlay({ item, records, investigation, surface, save, onComplete, onB
   return (
     <section className={`repair-case repair-stage${inWorld ? ' in-world' : ' in-desk'}`}>
       <div className="repair-stage-scene">
-        <RepairScene item={item} settings={settings} trial={trial} inspected={inspected} field={phase === 'field'} known={known} finished={phase === 'complete' && !trial} stage />
+        <RepairScene item={item} settings={settings} trial={trial} inspected={inspected} field={phase === 'field'} known={known} finished={phase === 'complete' && !trial} stage zoom={zoomOn ? zoomFx : null} />
       </div>
 
       <header className="repair-hud-title">
@@ -570,7 +590,7 @@ function CasePlay({ item, records, investigation, surface, save, onComplete, onB
 
       {/* 가설 말하기: 장면 위에 뜨는 창. 보이드가 정답, 부분 정답, 오답을 판정한다 */}
       {phase === 'field' && guessing && (
-        <div className="repair-overlay" onClick={event => event.target === event.currentTarget && setGuessing(false)}>
+        <div className={`repair-overlay${zoomOn ? ' repair-overlay-side' : ''}`} onClick={event => event.target === event.currentTarget && setGuessing(false)}>
           <fieldset className="repair-hypotheses repair-overlay-card">
             <legend>왜 이런 일이 생겼을까?</legend>
             <p className="repair-overlay-line"><b>{G.name}</b>{item.problems
