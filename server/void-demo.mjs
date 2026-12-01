@@ -121,11 +121,16 @@ export async function voidChat({ apiKey, model = DEFAULT_MODEL, input, age = nul
   const result = await callGemini({
     apiKey, model, fetcher,
     system: `${PROMPTS[item.id]}\n${GAME_RULES}\n- 지금 단계: ${input.phase === 'bench' ? '2D 작업대에서 부품을 조정하고 시험하는 중. 정답 설정값은 알려주지 말고, 가설에 따라 무엇을 바꿔 시험할지 생각하게 하세요.' : '현장 조사 중.'}
-- lead는 화면 연출(카메라 줌)에만 쓰는 표시입니다. 플레이어의 이번 말이 문서의 진짜 원인 쪽을 짚거나 그쪽을 확인하려 하면 cause, 문서의 오답 원인(다른 원인)을 의심하면 wrong, 인사나 증상 되묻기처럼 어느 쪽도 아니면 none. lead를 정했다고 reply에서 정답을 말하지는 마세요.${ageRule(age)}`,
+- lead는 화면 연출(카메라 줌)에만 쓰는 표시입니다. 기본값은 none입니다.
+  - cause: 플레이어의 이번 말이 문서의 진짜 원인과 관련된 부품·상태를 직접 짚거나 확인하자고 할 때만
+  - wrong: 문서의 오답 원인(다른 원인)으로 지목된 부품·상태를 직접 의심할 때만
+  - none: 그 밖의 모든 말. 인사("안녕"), 잡담, 증상 되묻기("왜 오른쪽으로 가?"), "뭐 해야 해?", 도움 요청, 감탄, 뜻을 알 수 없는 말. 애매하면 none
+  - lead를 정했다고 reply에서 정답을 말하지는 마세요.${ageRule(age)}`,
     payload: { observed, actions, history, question: input.question.trim() },
     schema: {
       type: 'object',
-      properties: { reply: { type: 'string' }, lead: { type: 'string', enum: ['cause', 'wrong', 'none'] } },
+      // none을 맨 앞에: 모델이 애매할 때 첫 값을 고르는 경향이 있어 기본값을 앞에 둔다
+      properties: { reply: { type: 'string' }, lead: { type: 'string', enum: ['none', 'cause', 'wrong'] } },
       required: ['reply', 'lead'],
     },
   })

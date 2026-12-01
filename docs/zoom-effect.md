@@ -18,21 +18,17 @@
 - Gemini 키가 없는 로컬에서는 `lead`가 없어서 반응하지 않는다
 - 미리 만든 버튼 질문과 "막혔어" 버튼에는 반응하지 않는다
 
-**가설 창 제출**
+**가설 창 제출**: 정답일 때만 반짝이, 나머지는 반응 없음
 
 | 판정 결과 | 연출 |
 | --- | --- |
-| 정답(`correct`) | 정답 연출(반짝이는 여기서만): 클로즈업 → 금색 반짝이 → 튕기며 원래 크기로(1.3초), 끝나면 작업대로 |
-| 오답(`wrong`) | 줌아웃 |
-| 부분 정답(`partial`), 자동차 등 | 줌인 |
-| 부분 정답(`partial`), 퍼레이드 | 이번 제출로 문제를 실제로 새로 풀었을 때만 줌인. 원인은 맞혔지만 단서를 확인 안 했으면 반응 없음 |
-| 확인 필요(`needs`), 판단 불가(`unclear`) | 반응 없음(단서 확인 없이 찍어도 줌인되면 조사를 건너뛰게 됨) |
+| 정답(`correct`) | 클로즈업 → 금색 반짝이 → 튕기며 원래 크기로(1.3초), 끝나면 작업대로. 퍼레이드는 네 문제를 다 풀었을 때 |
+| 부분 정답, 오답, 확인 필요, 판단 불가 | 반응 없음 |
 
 - 줌인: 살짝 움츠렸다 1.17배로 튀어 들어가 출렁이고, 초록 초점 고리가 조여든 뒤 원래 크기로(1초)
 - 줌아웃: 0.9배로 물러나며 좌우로 흔들리고 흐려졌다가 원래 크기로(1.2초)
-- 반응 하나가 끝나면 항상 1배로 돌아오므로 연달아 제출해도 배율이 쌓이지 않는다
+- 반응 하나가 끝나면 항상 1배로 돌아오므로 연달아 말해도 배율이 쌓이지 않는다
 - 기기에서 "움직임 줄이기"를 켠 사용자에게는 연출이 나오지 않는다
-- 가설 창은 장면이 보이도록 오른쪽(대화창 자리)에 뜬다. 좁은 화면에서는 아래쪽
 
 ## 파일
 
@@ -42,7 +38,7 @@
 | `src/game/zoomTriggers.js` | 켜는 사건 목록 `ZOOM_CASES`, 대화창 규칙 `effectForChat`, 가설 판정 규칙 `effectForVerdict` |
 | `server/void-demo.mjs` (수정) | `/api/void-chat` Gemini 응답에 `lead`(cause/wrong/none) 추가. 미니PC에는 main에 push해야 반영 |
 | `src/pages/ZoomLayer.jsx` | SVG 그림을 감싸 확대·흔들림을 주고 반짝이를 그림. 확대 중심 `zoomFocus` |
-| `src/pages/zoomFx.css` | 흐려짐 효과, 오른쪽 가설 창 |
+| `src/pages/zoomFx.css` | 줌아웃 때 흐려짐 효과 |
 
 ## 적용
 
@@ -86,8 +82,7 @@ const zoomOn = ZOOM_CASES.includes(item.id)
 const { fx: zoomFx, pulse, celebrate } = useZoomFx()
 
 // submitHypothesis: log.current.attempt(...) 바로 다음
-const effect = zoomOn ? effectForVerdict(item, result, solvedProblems) : null
-if (effect === 'in' || effect === 'out') pulse(effect === 'in')
+const effect = zoomOn ? effectForVerdict(result) : null
 
 // submitHypothesis 정답 처리: setTrial(null)부터 say(...)까지를 toBench로 묶고, 정답 연출이 끝난 뒤 실행
 // (setTrial(null)을 먼저 하면 연출 도중 차가 출발점으로 튀므로 toBench 안으로 옮긴다)
@@ -105,8 +100,6 @@ celebrate(() => { setRunning(false); toBench() })
 const chatEffect = zoomOn && phase === 'field' ? effectForChat(result?.lead) : null
 if (chatEffect) pulse(chatEffect === 'in')
 
-// 가설 창
-<div className={`repair-overlay${zoomOn ? ' repair-overlay-side' : ''}`} ...>
 
 // 장면
 <RepairScene ... stage zoom={zoomOn ? zoomFx : null} />
@@ -115,11 +108,15 @@ if (chatEffect) pulse(chatEffect === 'in')
 **`server/void-demo.mjs`** `voidChat`
 
 ```js
-// system 프롬프트 끝(ageRule 앞)에 한 줄 추가
-- lead는 화면 연출(카메라 줌)에만 쓰는 표시입니다. 플레이어의 이번 말이 문서의 진짜 원인 쪽을 짚거나 그쪽을 확인하려 하면 cause, 문서의 오답 원인(다른 원인)을 의심하면 wrong, 인사나 증상 되묻기처럼 어느 쪽도 아니면 none. lead를 정했다고 reply에서 정답을 말하지는 마세요.
+// system 프롬프트 끝(ageRule 앞)에 추가. 기본값을 none으로 못 박아야 "안녕" 같은 말에 줌이 나오지 않는다
+- lead는 화면 연출(카메라 줌)에만 쓰는 표시입니다. 기본값은 none입니다.
+  - cause: 플레이어의 이번 말이 문서의 진짜 원인과 관련된 부품·상태를 직접 짚거나 확인하자고 할 때만
+  - wrong: 문서의 오답 원인(다른 원인)으로 지목된 부품·상태를 직접 의심할 때만
+  - none: 그 밖의 모든 말. 인사("안녕"), 잡담, 증상 되묻기("왜 오른쪽으로 가?"), "뭐 해야 해?", 도움 요청, 감탄, 뜻을 알 수 없는 말. 애매하면 none
+  - lead를 정했다고 reply에서 정답을 말하지는 마세요.
 
-// schema에 lead 추가
-schema: { type: 'object', properties: { reply: { type: 'string' }, lead: { type: 'string', enum: ['cause', 'wrong', 'none'] } }, required: ['reply', 'lead'] }
+// schema에 lead 추가. none을 맨 앞에(모델이 애매할 때 첫 값을 고르는 경향)
+schema: { type: 'object', properties: { reply: { type: 'string' }, lead: { type: 'string', enum: ['none', 'cause', 'wrong'] } }, required: ['reply', 'lead'] }
 
 // 응답에 lead를 실어 보냄(정답 누설로 답을 막은 경우에도)
 const lead = ['cause', 'wrong'].includes(result.lead) ? result.lead : 'none'
@@ -130,7 +127,7 @@ return { reply, lead }
 
 - 다른 사건에도 켜기: `zoomTriggers.js`의 `ZOOM_CASES`에 사건 id 추가. 장치가 움직이는 사건이면 `ZoomLayer.jsx`의 `zoomFocus`에 그 장치 위치 식도 추가(없으면 장면 가운데를 확대)
 - 세기와 길이: `zoomFx.js` 맨 위 `PULSE.in`(줌인 배율), `PULSE.out`(줌아웃 배율), `CELEBRATE.peak`(정답 클로즈업 배율, 지금 1.35) 등
-- 어떤 판정에 어떤 연출을 쓸지: `zoomTriggers.js`의 `effectForChat`, `effectForVerdict`만 고치면 된다. 예: 가설 창에서는 반짝이만 쓰고 싶으면 `effectForVerdict`에서 정답 외에는 `null`을 돌려준다
+- 어떤 판정에 어떤 연출을 쓸지: `zoomTriggers.js`의 `effectForChat`, `effectForVerdict`만 고치면 된다. 예: 가설 창에서 오답일 때 줌아웃도 쓰고 싶으면 `effectForVerdict`에서 `wrong`일 때 `'out'`을 돌려주고 Repair.jsx에서 `pulse(false)`를 부른다
 
 ## 주의
 

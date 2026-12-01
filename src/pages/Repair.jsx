@@ -96,7 +96,7 @@ function CasePlay({ item, records, investigation, surface, save, onComplete, onB
   const [trial, setTrial] = useState(null)
   const [inspected, setInspected] = useState(null)
   const [running, setRunning] = useState(false)
-  // 확대 연출(ZOOM_CASES에 든 사건만): 대화창은 줌인/줌아웃, 가설 판정은 줌인/줌아웃/정답 연출(반짝이)
+  // 확대 연출(ZOOM_CASES에 든 사건만): 대화창은 줌인/줌아웃, 가설 창은 정답일 때만 반짝이
   const zoomOn = ZOOM_CASES.includes(item.id)
   const { fx: zoomFx, pulse, celebrate } = useZoomFx()
   const timer = useRef(null)
@@ -269,8 +269,7 @@ function CasePlay({ item, records, investigation, surface, save, onComplete, onB
     save({ tries: nextTries, draft: text, solvedProblems: solved })
     setChat(previous => [...previous.slice(-7), { input: text, reply: { text: result.text } }])
     log.current.attempt({ text, evidence, verdict: result.verdict, model: model?.model ?? null, feedback: result.text, solved })
-    const effect = zoomOn ? effectForVerdict(item, result, solvedProblems) : null
-    if (effect === 'in' || effect === 'out') pulse(effect === 'in')
+    const effect = zoomOn ? effectForVerdict(result) : null
     if (result.verdict !== 'correct') {
       const missCount = misses + 1
       setMisses(missCount)
@@ -590,7 +589,7 @@ function CasePlay({ item, records, investigation, surface, save, onComplete, onB
 
       {/* 가설 말하기: 장면 위에 뜨는 창. 보이드가 정답, 부분 정답, 오답을 판정한다 */}
       {phase === 'field' && guessing && (
-        <div className={`repair-overlay${zoomOn ? ' repair-overlay-side' : ''}`} onClick={event => event.target === event.currentTarget && setGuessing(false)}>
+        <div className="repair-overlay" onClick={event => event.target === event.currentTarget && setGuessing(false)}>
           <fieldset className="repair-hypotheses repair-overlay-card">
             <legend>왜 이런 일이 생겼을까?</legend>
             <p className="repair-overlay-line"><b>{G.name}</b>{item.problems
