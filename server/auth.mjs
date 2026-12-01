@@ -221,7 +221,12 @@ export function createAuth(databaseUrl, { secureCookie = true, gemini = null } =
     return actions[r.action](input, { token })
   }
 
-  return { handle, close: async () => { clearInterval(timer); if (poolPromise) await (await poolPromise).end() } }
+  // 보이드 대화, 판정이 아이 나이에 맞춰 말하도록 로그인 세션의 만 나이를 알려 준다(없으면 null)
+  const ageOf = async (token) => {
+    const me = await sessionUser(token).catch(() => null)
+    return Number.isInteger(me?.age) ? me.age : null
+  }
+  return { handle, ageOf, close: async () => { clearInterval(timer); if (poolPromise) await (await poolPromise).end() } }
 }
 
 // 경로별: 처리 함수, 로그인 필요 여부, 본문 최대 크기, 요청 수 제한 기준(ip: 접속 주소, session: 세션)

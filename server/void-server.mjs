@@ -13,7 +13,7 @@ import { readFile, stat } from 'node:fs/promises'
 import { extname, join, normalize, resolve, sep } from 'node:path'
 import { homedir } from 'node:os'
 import { voidChat, judgeHypothesis, DEFAULT_MODEL } from './void-demo.mjs'
-import { ROUTES as AUTH_ROUTES, createAuth, serveAuth } from './auth.mjs'
+import { ROUTES as AUTH_ROUTES, SESSION_COOKIE, createAuth, readCookie, serveAuth } from './auth.mjs'
 
 const PORT = Number(process.env.PORT || 8795)
 const DIST = resolve(process.env.DOROBUS_DIST || join(homedir(), 'dorobus', 'dist'))
@@ -73,7 +73,9 @@ async function api(req, res, handler) {
       chunks.push(chunk)
     }
     const input = JSON.parse(Buffer.concat(chunks).toString('utf8'))
-    const result = await handler({ apiKey: API_KEY, model: MODEL, input })
+    // 로그인한 아이의 만 나이(DB)로 말하기 수준을 맞춘다. 로그인 전이거나 DB가 없으면 기본 말투
+    const age = AUTH ? await AUTH.ageOf(readCookie(req.headers.cookie, SESSION_COOKIE)) : null
+    const result = await handler({ apiKey: API_KEY, model: MODEL, input, age })
     return json(res, result ? 200 : 422, result ?? {})
   } catch {
     return json(res, 502, {})

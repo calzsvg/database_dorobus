@@ -26,6 +26,25 @@ const GAME_RULES = `
 - 작업대 전환과 수리 성공은 게임이 정합니다. 직접 선언하지 마세요.
 - 답은 어린이가 이해하는 쉬운 한국어 존댓말 없이 친근한 반말로, 1~3문장입니다.`
 
+// 나이에 맞춘 말하기(회원가입 생년월일 → DB 만 나이). 서버가 로그인 세션으로 읽은 나이만 쓴다(화면이 보낸 값은 쓰지 않음).
+// 말투와 설명 깊이만 바꾸고, 정답 보호와 단서 규칙은 나이와 상관없이 같다.
+export function ageRule(age) {
+  if (!Number.isInteger(age) || age < 4) return ''
+  const head = `\n# 듣는 아이: 만 ${age}세. 아래 말하기 규칙이 앞의 말투 규칙보다 우선합니다.`
+  if (age <= 9) return `${head}
+- 초등 저학년입니다. 한 문장을 짧게(20자 안팎) 쓰고, 1~2문장으로 답하세요.
+- 어려운 낱말(하중, 마찰, 회로, 전압, 균형 등)은 쓰지 말고 생활 속 말로 바꾸세요. 예: '무게' 대신 '무거운 정도'.
+- 필요하면 아이가 아는 물건(자전거, 가방, 장난감)에 빗대어 설명하세요.`
+  if (age <= 12) return `${head}
+- 초등 고학년입니다. 2~3문장으로, '그래서', '때문에'로 원인과 결과를 이어 말하세요.
+- 단서에 나온 숫자는 서로 비교해서 말해도 됩니다.
+- 무게, 힘, 전기 같은 원리 낱말은 쓰되 처음 나오면 쉬운 말로 덧붙여 설명하세요.`
+  return `${head}
+- 중학생 이상입니다. 2~3문장으로, 무게, 힘, 마찰, 전류, 균형 같은 과학 용어를 그대로 써도 됩니다.
+- 원인과 결과를 논리적으로 짚고, 근거가 무엇인지 되묻는 질문을 해도 좋습니다.
+- 너무 아이 다루듯 하지 말고 친근한 반말로 대등하게 말하세요.`
+}
+
 const get = (item, ids) => item.clueList.filter(clue => ids.has(clue.id))
 const describe = (clue) => ({ tab: clue.type, ...(clue.npc ? { npc: clue.npc } : {}), ...(clue.watch ? { shown: '장면' } : {}), action: clue.label })
 function state(item, input) {
@@ -92,7 +111,7 @@ const SAFE_REPLY = '그건 네가 직접 찾아내야 해! 지금까지 확인�
 const SAFE_BENCH = '정답 설정은 내가 알려 줄 수 없어. 네 가설대로 하나씩 바꿔 보고 시험해서 확인해 봐!'
 
 // 보이드와 대화: 질문에 대한 보이드의 대답
-export async function voidChat({ apiKey, model = DEFAULT_MODEL, input, fetcher }) {
+export async function voidChat({ apiKey, model = DEFAULT_MODEL, input, age = null, fetcher }) {
   const item = CASES.find(candidate => candidate.id === input?.caseId)
   if (!item || typeof input.question !== 'string' || !input.question.trim() || input.question.length > 300) return null
   const { observed, actions } = state(item, input)
@@ -101,7 +120,7 @@ export async function voidChat({ apiKey, model = DEFAULT_MODEL, input, fetcher }
     : []
   const result = await callGemini({
     apiKey, model, fetcher,
-    system: `${PROMPTS[item.id]}\n${GAME_RULES}\n- 지금 단계: ${input.phase === 'bench' ? '2D 작업대에서 부품을 조정하고 시험하는 중. 정답 설정값은 알려주지 말고, 가설에 따라 무엇을 바꿔 시험할지 생각하게 하세요.' : '현장 조사 중.'}`,
+    system: `${PROMPTS[item.id]}\n${GAME_RULES}\n- 지금 단계: ${input.phase === 'bench' ? '2D 작업대에서 부품을 조정하고 시험하는 중. 정답 설정값은 알려주지 말고, 가설에 따라 무엇을 바꿔 시험할지 생각하게 하세요.' : '현장 조사 중.'}${ageRule(age)}`,
     payload: { observed, actions, history, question: input.question.trim() },
     schema: { type: 'object', properties: { reply: { type: 'string' } }, required: ['reply'] },
   })
@@ -114,7 +133,7 @@ export async function voidChat({ apiKey, model = DEFAULT_MODEL, input, fetcher }
 }
 
 // 가설 판정: 문서의 정답 판정 기준(정답, 부분 정답, 오답)에 따라 의미로 판단하고, 보이드의 대답도 함께 만든다
-export async function judgeHypothesis({ apiKey, model = DEFAULT_MODEL, input, fetcher }) {
+export async function judgeHypothesis({ apiKey, model = DEFAULT_MODEL, input, age = null, fetcher }) {
   const item = CASES.find(candidate => candidate.id === input?.caseId)
   if (!item || typeof input.hypothesis !== 'string' || !input.hypothesis.trim() || input.hypothesis.length > 400) return null
   const { observed } = state(item, input)
@@ -124,7 +143,7 @@ export async function judgeHypothesis({ apiKey, model = DEFAULT_MODEL, input, fe
     system: `${PROMPTS[item.id]}\n${GAME_RULES}
 - 지금 플레이어가 고장 원인(가설)을 말했습니다. 문서의 "정답 판정" 기준으로 verdict를 고르세요: correct(핵심 인과관계를 같은 뜻으로 설명), partial(증상이나 일부만 설명), wrong(다른 원인), unclear(뜻을 알 수 없음).
 - reply는 그 판정에 맞는 보이드의 말입니다. partial이면 문서의 예시처럼 되묻고, wrong이면 확인한 단서로 반박하거나 확인할 방법을 제안하세요. observed에 없는 단서의 결과(정상이다, 적었다 등)는 말하지 말고 직접 확인하게 하세요. 정답을 직접 말하지 마세요.${problems.length ? `
-- 이 사건은 네 문제를 따로 판정합니다. explained에는 가설이 원인을 제대로 설명한 문제 id만 넣으세요: hill(오르막 차량), power(무대 조명), balance(풍선 장식), route(막힌 경로).` : ''}`,
+- 이 사건은 네 문제를 따로 판정합니다. explained에는 가설이 원인을 제대로 설명한 문제 id만 넣으세요: hill(오르막 차량), power(무대 조명), balance(풍선 장식), route(막힌 경로).` : ''}${ageRule(age)}`,
     thinking: 'LOW', timeout: 12000,
     payload: { observed, alreadyExplained: Array.isArray(input.solved) ? input.solved : [], hypothesis: input.hypothesis.trim() },
     schema: {
