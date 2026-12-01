@@ -66,7 +66,7 @@ export default function Header({ active = '대시보드' }) {
                   <strong>{user.name}</strong>
                   <small>{user.role === 'teacher' ? '강사' : '학생'} · 아이디 {user.id}</small>
                 </div>
-                {user.preset ? (
+                {user.preset && !user.persona ? (
                   <>
                     <button className="menu-plain" onClick={() => { resetProgress('start'); setMenu(false) }}>🔄 처음부터 다시 시작</button>
                     <button className="menu-plain" onClick={() => { setMenu(false); window.dispatchEvent(new CustomEvent('demo-jump', { detail: { scene: 'license', reset: 'license' } })) }}>시연 ① 자동차 수리, 운전면허 (마이룸)</button>

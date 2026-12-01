@@ -18,6 +18,18 @@ export const DEMO_SCENES = ['license', 'parade']
 
 // birthDate는 DB(users.birth_date 필수)에 넣기 위한 체험용 임의 값이다.
 // DB에 연결되면 로그인 시 이름·역할·생년월일은 DB 값을 쓰고, level·cell·preset 같은 게임 설정만 여기 값을 쓴다.
+// 성장 지표 페르소나 P1~P5 (repair_runs.persona_code). 풀이 방식이 서로 다른 가상의 아이 다섯 명.
+// 나이는 초1~중3에 고르게 두되, 풀이 수준과 나이가 같이 오르지 않게 섞었다(나이가 많다고 점수가 높아야 한다는 뜻이 아니다).
+// 채점 시스템이 서로 다른 풀이를 구별하는지 확인하는 실험용이다.
+// 자세한 행동 대본과 미리 정한 예상 결과: database/v3/growth/personas.md
+export const PERSONAS = {
+  P1: { age: 11, grade: '초5', birthDate: '2015-03-15', name: '바로 말하는 아이', style: '단서 두세 개만 보고 바로 원인을 말한다. 근거를 잘 대지 않고, 틀리면 같은 말을 되풀이하거나 정답을 알려 달라고 한다.' },
+  P2: { age: 7, grade: '초1', birthDate: '2019-03-15', name: '물어보는 아이', style: '직접 조사하기 전에 보이드에게 먼저 묻는다. 알려 준 단서를 확인하고 그걸 근거로 가설을 세운다.' },
+  P3: { age: 15, grade: '중3', birthDate: '2011-03-15', name: '꼼꼼한 탐색가', style: '단서를 거의 다 직접 확인하고 근거를 들어 가설을 세운다. 작업대에서는 설정을 한꺼번에 여러 개 바꾼다.' },
+  P4: { age: 9, grade: '초3', birthDate: '2017-03-15', name: '고쳐 가는 아이', style: '처음엔 그럴듯한 오답을 낸다. 틀렸다는 말을 들으면 새 단서를 더 찾아 다른 원인으로 고친다. 정답을 달라고 하지 않는다.' },
+  P5: { age: 13, grade: '중1', birthDate: '2013-03-15', name: '실험하는 아이', style: '단서를 모아 근거 있는 가설을 세우고, 시험 전에 무엇 하나만 바꿔 확인할지 말한 뒤 한 가지씩 바꿔 시험한다.' },
+}
+
 export const ACCOUNTS = [
   { id: 'a1', password: '1234', birthDate: '2015-03-14', role: 'student', name: 'A1 학생', level: 1, cell: 1000 },
   { id: 'a2', password: '1234', birthDate: '2014-07-02', role: 'student', name: 'A2 학생', level: 2, cell: 1500 },
@@ -28,6 +40,9 @@ export const ACCOUNTS = [
   // 발표 시연용: d1은 시연 ① 운전면허, d2는 시연 ② 퍼레이드 상태로 시작. 프로필 메뉴와 🎬 버튼으로 두 시연 사이를 오갈 수 있다
   { id: 'd1', password: '1234', birthDate: '2015-04-01', role: 'student', name: '시연 학생 1', level: 1, cell: 3000, preset: DEMO_STAGES.license },
   { id: 'd2', password: '1234', birthDate: '2014-10-10', role: 'student', name: '시연 학생 2', level: 2, cell: 3000, preset: DEMO_STAGES.parade },
+  // 성장 지표 페르소나 실험용(database/v3/growth/personas.md): 팀원이 정해진 아이 역할로 자동차 → 사파리를 플레이한다.
+  // 이 계정으로 시작한 수리 도전에는 서버가 repair_runs.persona_code를 붙인다. 자동차를 고치기 전 상태로 시작.
+  ...Object.entries(PERSONAS).map(([code, x]) => ({ id: code.toLowerCase(), password: '1234', birthDate: x.birthDate, role: 'student', name: `${code} ${x.name} (${x.grade})`, level: 1, cell: 1000, preset: DEMO_STAGES.license, persona: code })),
 ]
 
 // 회원가입 규칙. DB의 dorobus.register_user / dorobus.age_on과 같은 기준을 쓴다.

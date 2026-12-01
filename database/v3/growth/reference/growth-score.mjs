@@ -1,5 +1,11 @@
 // v2 pilot: deterministic, evidence-linked measures. No LLM scoring.
-export const RULE_VERSION = 'growth-rule-v2';
+// v2.1 (2026-12-01, 게임 연결 후 페르소나 실험으로 보완): 사건이 정한 기회는 분모를 사건마다 같게 한다.
+//  - 관찰력: 분모 = 사전의 단서 전체. 보이드가 먼저 알려 준 단서, 힌트로 열린 단서, 못 찾은 단서는 분모에 남기고 분자에서 뺀다
+//    (v2는 이런 단서를 분모에서 빼서, 보이드나 힌트가 말한 만큼 아이마다 분모가 달라졌다).
+//  - 실험 설계: 분모 = 사건의 작업대 시험 수. 시험마다 처음 통과한 시도가 "직전과 한 가지만 바꿨고, 그 전에 그 한 가지를
+//    바꾸는 확인 방법을 말했는가"를 본다(v2는 실패한 시도 수에 따라 분모가 달라지고, 한꺼번에 바꿔 성공하면 기회 자체가 없었다).
+//  - 추론력, 생각 수정, 끈기·자기 주도는 아이가 한 주장, 받은 오답, 시도 수가 기회이므로 v2 그대로 둔다.
+export const RULE_VERSION = 'growth-rule-v2.1';
 export const RUBRIC_VERSION = 'growth-rubric-v2';
 export const AXES = ['observation','reasoning','experiment','revision','persistence'];
 const unique = xs => [...new Set(xs)];
@@ -10,7 +16,7 @@ const same = (a,b) => JSON.stringify(stable(a)) === JSON.stringify(stable(b));
 const ref = (kind,id) => id == null ? null : `${kind}:${id}`;
 export const rating = (n,d,min) => d<min ? null : n===0 ? 1 : n*3<d ? 2 : n*3<d*2 ? 3 : 4;
 
-export function computeRunCounts({utterances=[], clues=[], discoveries=[], reveals=[], support={}, refutations={}, tests={}, trials=[], initialSettings={}}) {
+export function computeRunCounts({utterances=[], clues=[], discoveries=[], reveals=[], support={}, refutations={}, tests={}, trials=[], initialSettings={}, gameTests=[]}) {
   const result=Object.fromEntries(AXES.map(a=>[a,{numerator:0,denominator:0,excluded_count:0,excluded_reason:null,evidence:[]}]));
   const add=(axis,hit,evidence)=>{const r=result[axis];r.denominator++;r.numerator+=Number(hit);r.evidence.push({...evidence,hit});};
   const exclude=(axis,reason,evidence={})=>{const r=result[axis];r.excluded_count++;r.evidence.push({...evidence,excluded:reason});};
@@ -20,14 +26,15 @@ export function computeRunCounts({utterances=[], clues=[], discoveries=[], revea
   const told=k=>reveals.filter(r=>r.clue_key===k&&r.kind==='told');
   const known=(k,ord)=>before(disc.get(k)?.order,ord)||told(k).some(r=>before(r.order,ord));
 
-  // 1. Observation: count unique accessible opportunities, not utterance volume.
+  // 1. Observation (v2.1): every dictionary clue is one opportunity; only clues the child found on their own count.
   for(const c of clues){
     const d=disc.get(c.clue_key);
-    const accessible=!c.unlock_after_keys?.length||c.unlock_after_keys.some(k=>disc.has(k))||reveals.some(r=>r.clue_key===c.clue_key&&r.kind==='unlock')||!!d;
     const ev={clue_key:c.clue_key,discovery_order:d?.order??null};
-    if(!accessible){exclude('observation','not_accessible',ev);continue;}
-    if(told(c.clue_key).some(r=>!d||before(r.order,d.order))){exclude('observation','told_before_discovery',ev);continue;}
-    add('observation',!!d,ev);
+    if(!d){add('observation',false,{...ev,reason:'not_found'});continue;}
+    if(told(c.clue_key).some(r=>before(r.order,d.order))){add('observation',false,{...ev,reason:'told_before_discovery'});continue;}
+    const selfUnlocked=!c.unlock_after_keys?.length||c.unlock_after_keys.some(k=>before(disc.get(k)?.order,d.order));
+    if(!selfUnlocked&&reveals.some(r=>r.clue_key===c.clue_key&&r.kind==='unlock'&&before(r.order,d.order))){add('observation',false,{...ev,reason:'hint_unlocked'});continue;}
+    add('observation',true,ev);
   }
 
   const classified=x=>x.label?.classification_status==='classified';
@@ -48,32 +55,24 @@ export function computeRunCounts({utterances=[], clues=[], discoveries=[], revea
     }else if(x.label.intent==='answer_request') add('persistence',false,{source:key(x),intent:'answer_request'});
   }
 
-  // 3. Experiment: judge actual settings, matched proposal, explicitly marked trial kind.
-  const prior=new Map(), validVerification=new Set(), seenTrials=new Set();
+  // 3. Experiment (v2.1): one opportunity per bench test of the case. Look at the first passing attempt of each test:
+  //    compared with the last different setting before it (or the initial setting), exactly one control changed,
+  //    and after that earlier attempt the child proposed a controlled check that changes that same control.
   const sortedTrials=[...trials].sort((a,b)=>Number(a.order)-Number(b.order));
-  for(const t of sortedTrials){
-    const ev={trial_id:t.id,kind:t.trial_kind,test_key:t.test_key};
-    const verification=prior.get(t.verification_trial_id);
-    const hasLinkedVerification=verification&&validVerification.has(verification.id)&&verification.test_key===t.test_key&&same(verification.settings,t.settings);
-    const base=t.baseline_trial_id?prior.get(t.baseline_trial_id):null;
-    const baseline=base?.settings??(!t.baseline_trial_id&&prior.size===0?initialSettings:null);
-    const proposal=byId.get(ref('message',t.proposal_message_id)??ref('attempt',t.proposal_attempt_id));
-    const signature=JSON.stringify(stable([t.trial_kind,t.test_key,t.settings,baseline]));
-    prior.set(t.id,t);
-    if(t.trial_kind==='unknown'){exclude('experiment','unclassified_trial',ev);continue;}
-    if(seenTrials.has(signature)){exclude('experiment','duplicate_trial',ev);continue;}seenTrials.add(signature);
-    if(t.trial_kind==='repair'){
-      if(!t.passed&&!hasLinkedVerification)add('experiment',false,{...ev,reason:'failed_without_linked_verification'});
-      else exclude('experiment','repair_not_verification_opportunity',ev);
-      continue;
-    }
-    if(!baseline||base&&base.test_key!==t.test_key){exclude('experiment','baseline_missing_or_different_test',ev);continue;}
+  for(const testKey of gameTests){
+    const i=sortedTrials.findIndex(t=>t.test_key===testKey&&t.passed);
+    const ev={test_key:testKey};
+    if(i<0){add('experiment',false,{...ev,reason:'never_passed'});continue;}
+    const t=sortedTrials[i];
+    const prev=sortedTrials.slice(0,i).reverse().find(x=>!same(x.settings,t.settings));
+    const baseline=prev?.settings??initialSettings;
     const changed=unique([...Object.keys(baseline),...Object.keys(t.settings??{})]).filter(k=>!same(baseline[k],t.settings?.[k])).sort();
-    const def=tests[proposal?.label?.test_code];
-    if(proposal&&!classified(proposal)){exclude('experiment','proposal_uncertain',ev);continue;}
-    const match=proposal&&before(proposal.order,t.order)&&def?.controlled&&def.game_test_key===t.test_key&&same([...def.changed_controls].sort(),changed)&&changed.length===1;
-    add('experiment',!!match,{...ev,proposal_id:proposal?key(proposal):null,baseline_id:base?.id??null,changed_controls:changed});
-    if(match)validVerification.add(t.id);
+    const span=u.filter(x=>Number(x.order)>Number(prev?.order??0)&&before(x.order,t.order));
+    const fits=x=>{const def=tests[x.label?.test_code];return classified(x)&&def?.controlled&&(!def.game_test_key||def.game_test_key===testKey)&&same([...def.changed_controls].sort(),changed);};
+    const proposal=changed.length===1?span.find(fits):null;
+    const evx={...ev,trial_id:t.id,baseline_trial_id:prev?.id??null,changed_controls:changed,proposal_id:proposal?key(proposal):null};
+    if(!proposal&&changed.length===1&&span.some(x=>!classified(x))){exclude('experiment','proposal_uncertain',evx);continue;}
+    add('experiment',!!proposal,{...evx,reason:proposal?null:changed.length!==1?'changed_'+changed.length+'_controls':'no_matching_proposal'});
   }
 
   // 4. Revision: feedback must precede the next independent cause; unknown old cause is not a revision opportunity.
@@ -120,7 +119,8 @@ export async function loadRunInput(c,runId,analysisId){
   for(const s of (await c.query(`SELECT cause_code,refuting_clues FROM dorobus.eval_causes WHERE content_version_id=$1`,[cv])).rows)refutations[s.cause_code]=s.refuting_clues;
   for(const t of (await c.query(`SELECT test_code,is_controlled,game_test_key,changed_controls FROM dorobus.eval_tests WHERE content_version_id=$1`,[cv])).rows)tests[t.test_code]={controlled:t.is_controlled,game_test_key:t.game_test_key,changed_controls:t.changed_controls};
   const initialSettings=Object.fromEntries(Object.entries(run.public_body?.controls??{}).map(([k,v])=>[k,v.initial]));
-  return {utterances,clues,discoveries,reveals,support,refutations,tests,trials,initialSettings};
+  const gameTests=(await c.query(`SELECT test_key FROM dorobus.repair_tests WHERE content_version_id=$1 ORDER BY display_order`,[cv])).rows.map(r=>r.test_key);
+  return {utterances,clues,discoveries,reveals,support,refutations,tests,trials,initialSettings,gameTests};
 }
 
 // Must use a single DB client and transaction: publish all five axes together.

@@ -26,7 +26,7 @@ export default function DemoPanel() {
     return () => window.removeEventListener('demo-jump', on)
   }, [])
 
-  if (!user?.preset || pathname === '/login') return null
+  if (!user?.preset || user.persona || pathname === '/login') return null
 
   // 이야기를 다 보면 그 장면 직전 상태로 바꾸고 이동한다
   const go = ({ scene, reset }) => {

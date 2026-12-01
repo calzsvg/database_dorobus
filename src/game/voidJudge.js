@@ -22,7 +22,7 @@ function clueHint(item, ids) {
 function wrongReply(item, text, known) {
   const handler = item.judge?.wrong?.find(candidate => candidate.re.test(text))
   if (!handler) return null
-  return { verdict: 'wrong', text: known.includes(handler.clue) ? handler.refute : handler.ask }
+  return { verdict: 'wrong', text: known.includes(handler.clue) ? handler.refute : handler.ask, clue: handler.clue }
 }
 
 // 퍼레이드: 네 문제를 따로 판정한다. 이미 설명한 문제(solvedBefore)는 다시 요구하지 않는다
@@ -77,5 +77,7 @@ export function judgeWithModel(item, text, known, model, solvedBefore) {
     return { verdict: 'correct', text: item.lines.correct }
   }
   const verdict = local.verdict === 'needs' ? 'partial' : model.verdict
+  // 아이가 아직 확인하지 않은 단서의 결과(예: 배터리는 정상)를 보이드가 대신 말하지 않게, 그 단서를 직접 확인하라는 게임 문구를 쓴다
+  if (local.clue && !known.includes(local.clue)) return { verdict, text: local.text }
   return { verdict, text: model.reply || local.text }
 }

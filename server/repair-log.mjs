@@ -6,6 +6,10 @@
 // - 성장 지표(013 growth v2): 모든 기록에 서버 공통 순번(event_order)이 트리거로 붙는다. 가설은 입력 순간에 순번을 예약하고(input),
 //   판정이 끝난 뒤 저장할 때 그 순번과 시각을 함께 남긴다. 수리를 끝내면 onComplete(runId)로 분석을 시작한다(server/growth-analysis.mjs).
 import { randomUUID } from 'node:crypto'
+import { ACCOUNTS } from '../src/accounts.js'
+
+// 페르소나 실험 계정(p1~p5)의 도전에는 persona_code를 붙인다(src/accounts.js PERSONAS)
+const PERSONA_OF = Object.fromEntries(ACCOUNTS.filter((a) => a.persona).map((a) => [a.id, a.persona]))
 
 const RULE_VERSION = 'game-voidJudge'
 const VERDICTS = ['correct', 'partial', 'wrong', 'needs', 'unclear']
@@ -45,8 +49,8 @@ export function createRepairLog(tx, { onComplete } = {}) {
       }
       if (!run) {
         const settings = Object.fromEntries(Object.entries(d.public_body.controls ?? {}).map(([k, s]) => [k, s.initial]))
-        run = (await c.query(`INSERT INTO dorobus.repair_runs (user_id, content_id, content_version_id, case_role, start_request_id, settings)
-          VALUES ($1, $2, $3, $4, $5, $6) RETURNING *`, [me.uid, d.content_id, d.content_version_id, d.case_role, randomUUID(), settings])).rows[0]
+        run = (await c.query(`INSERT INTO dorobus.repair_runs (user_id, content_id, content_version_id, case_role, start_request_id, settings, persona_code)
+          VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING *`, [me.uid, d.content_id, d.content_version_id, d.case_role, randomUUID(), settings, PERSONA_OF[me.login_id] ?? null])).rows[0]
       }
       if (input?.diagnosed === true) await toBench(c, run.id)
       return ok({ runId: run.id })

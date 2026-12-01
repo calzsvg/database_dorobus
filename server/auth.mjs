@@ -84,6 +84,7 @@ export function createAuth(databaseUrl, { secureCookie = true, gemini = null } =
   const hourly = () => {
     query('SELECT dorobus.refresh_user_ages()').catch(() => {})
     query('DELETE FROM dorobus.user_sessions WHERE expires_at < now()').catch(() => {})
+    growth.retryPending()
   }
   hourly()
   const timer = setInterval(hourly, 3600_000)
