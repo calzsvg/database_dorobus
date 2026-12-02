@@ -6,6 +6,7 @@ import { CAR_CASE, PARADE, REPAIR_CASES, WORKSHOP } from '../src/game/repairCase
 // 게임 규칙(단서 공개, 작업대 전환, 수리 성공)은 브라우저 쪽 코드가 정하고, Gemini는 보이드의 말과 의미 판정만 맡는다.
 
 const CASES = [...REPAIR_CASES, PARADE, WORKSHOP, CAR_CASE]
+import { callJson } from './llm.mjs'
 export const DEFAULT_MODEL = 'gemini-3.1-flash-lite'
 
 const PROMPTS = Object.fromEntries(CASES.map(item => {
@@ -56,27 +57,9 @@ function state(item, input) {
   }
 }
 
-async function callGemini({ apiKey, model, system, payload, schema, thinking = 'MINIMAL', timeout = 12000, maxOutputTokens = 1024, fetcher = fetch }) {
-  const response = await fetcher(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json', 'x-goog-api-key': apiKey },
-    signal: AbortSignal.timeout(timeout),
-    body: JSON.stringify({
-      systemInstruction: { parts: [{ text: system }] },
-      contents: [{ role: 'user', parts: [{ text: JSON.stringify(payload) }] }],
-      generationConfig: {
-        temperature: 0.4,
-        thinkingConfig: { thinkingLevel: thinking },
-        maxOutputTokens,
-        responseMimeType: 'application/json',
-        responseJsonSchema: schema,
-      },
-    }),
-  })
-  if (!response.ok) return null
-  const body = await response.json()
-  const text = body.candidates?.[0]?.content?.parts?.find(part => !part.thought && part.text)?.text
-  try { return text ? JSON.parse(text) : null } catch { return null }
+// Gemini 또는 DeepSeek(모델 이름으로 고름) 한 번 호출. 실패하면 null
+async function callGemini(opts) {
+  return (await callJson(opts)).parsed
 }
 
 const clean = (text) => typeof text === 'string' ? text.replace(/\s+/g, ' ').trim().slice(0, 320) : ''

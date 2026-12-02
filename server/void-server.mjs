@@ -7,19 +7,20 @@
 //   DOROBUS_ORIGINS  API를 부를 수 있는 사이트 주소(쉼표 구분), 기본 https://a1doro.duckdns.org
 //   GEMINI_API_KEY   Gemini 키 (~/.config/dorobus-gemini/env, 권한 600). 없으면 API는 503 → 게임은 규칙만으로 동작
 //   GEMINI_MODEL     선택
+//   LLM_MODEL        선택. deepseek-flash처럼 deepseek으로 시작하면 DeepSeek를 쓰고 키는 DEEPSEEK_API_KEY
 //   DOROBUS_DATABASE_URL  로그인 세션·게임 진행을 저장하는 PostgreSQL 주소(~/.config/dorobus-db/env). 없으면 /api/auth/*, /api/state 등은 503
 import { createServer } from 'node:http'
 import { readFile, stat } from 'node:fs/promises'
 import { extname, join, normalize, resolve, sep } from 'node:path'
 import { homedir } from 'node:os'
 import { voidChat, judgeHypothesis, DEFAULT_MODEL } from './void-demo.mjs'
+import { llmConfig } from './llm.mjs'
 import { ROUTES as AUTH_ROUTES, SESSION_COOKIE, createAuth, readCookie, serveAuth } from './auth.mjs'
 
 const PORT = Number(process.env.PORT || 8795)
 const DIST = resolve(process.env.DOROBUS_DIST || join(homedir(), 'dorobus', 'dist'))
 const ORIGINS = (process.env.DOROBUS_ORIGINS || 'https://a1doro.duckdns.org').split(',').map(origin => origin.trim()).filter(Boolean)
-const API_KEY = process.env.GEMINI_API_KEY || ''
-const MODEL = process.env.GEMINI_MODEL || DEFAULT_MODEL
+const { apiKey: API_KEY, model: MODEL } = llmConfig(process.env, DEFAULT_MODEL)
 const AUTH = createAuth(process.env.DOROBUS_DATABASE_URL, { gemini: API_KEY ? { apiKey: API_KEY, model: MODEL } : null })
 
 const TYPES = {

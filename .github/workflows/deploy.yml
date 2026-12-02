@@ -32,7 +32,7 @@ jobs:
       - name: 보이드 서버 묶기
         run: |
           mkdir -p dist/_void/server dist/_void/src/game dist/_void/database/v3/growth
-          cp server/void-server.mjs server/void-demo.mjs server/auth.mjs server/repair-log.mjs server/growth-analysis.mjs server/growth-run.mjs server/growth-report.mjs dist/_void/server/
+          cp server/void-server.mjs server/void-demo.mjs server/auth.mjs server/repair-log.mjs server/growth-analysis.mjs server/growth-run.mjs server/growth-report.mjs server/llm.mjs dist/_void/server/
           cp -r database/v3/growth/reference database/v3/growth/prompts dist/_void/database/v3/growth/
           cp src/accounts.js dist/_void/src/
           cp -r server/prompts dist/_void/server/

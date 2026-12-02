@@ -6,6 +6,7 @@
 // - 분석은 게임을 기다리게 하지 않는다(완료 응답 뒤 따로 돈다). 실패하면 analysis_status='failed'로 두고, 다시 돌릴 수 있다(server/growth-run.mjs).
 // - 다시 분석하면 새 analysis_id로 쌓이고, 이전 결과는 지우지 않는다.
 import { randomUUID } from 'node:crypto'
+import { callJson } from './llm.mjs'
 import { readFileSync } from 'node:fs'
 import { computeRunCounts, loadRunInput, saveRunCounts } from '../database/v3/growth/reference/growth-score.mjs'
 import { normalizeLabel, storeLabel, storeRevealManifest } from '../database/v3/growth/reference/growth-classify.mjs'
@@ -67,33 +68,16 @@ const REVEAL_SCHEMA = {
 export function createGrowthAnalysis({ tx, withClient, apiKey, model, fetcher = fetch, log = console }) {
   const running = new Set()
 
-  // Gemini 한 번 호출. 실제 반환된 사용량을 repair_runs.llm_usage에 남긴다(문장 내용, 키는 남기지 않는다)
+  // LLM(Gemini 또는 DeepSeek) 한 번 호출. 실제 반환된 사용량을 repair_runs.llm_usage에 남긴다(문장 내용, 키는 남기지 않는다)
   async function classifyOnce(runId, system, payload, schema) {
     const started = Date.now()
-    let usage = null, status = 'error', parsed = null, httpStatus = null
-    try {
-      const response = await fetcher(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', 'x-goog-api-key': apiKey },
-        signal: AbortSignal.timeout(45000),
-        body: JSON.stringify({
-          systemInstruction: { parts: [{ text: system }] },
-          contents: [{ role: 'user', parts: [{ text: JSON.stringify(payload) }] }],
-          generationConfig: { temperature: 0, thinkingConfig: { thinkingLevel: 'LOW' }, maxOutputTokens: 8192, responseMimeType: 'application/json', responseJsonSchema: schema },
-        }),
-      })
-      httpStatus = response.status
-      const body = response.ok ? await response.json() : null
-      usage = body?.usageMetadata ?? null
-      const text = body?.candidates?.[0]?.content?.parts?.find((part) => !part.thought && part.text)?.text
-      parsed = text ? JSON.parse(text) : null
-      if (parsed) status = 'ok'
-    } catch { /* 아래에서 실패로 기록 */ }
+    const r = await callJson({ apiKey, model, system, payload, schema, temperature: 0, thinking: 'LOW', timeout: 45000, maxOutputTokens: 8192, fetcher })
+    const { parsed, usage, httpStatus } = r
+    const status = parsed ? 'ok' : 'error'
     const meta = {
-      provider: 'google', model, call_type: 'classification', status,
-      input_tokens: usage?.promptTokenCount ?? 0,
-      output_tokens: (usage?.candidatesTokenCount ?? 0) + (usage?.thoughtsTokenCount ?? 0),
-      ...(usage?.cachedContentTokenCount != null ? { cached_tokens: usage.cachedContentTokenCount } : {}),
+      provider: r.provider, model, call_type: 'classification', status,
+      input_tokens: usage.input, output_tokens: usage.output,
+      ...(usage.cached != null ? { cached_tokens: usage.cached } : {}),
       latency_ms: Date.now() - started, ...(status === 'error' ? { http_status: httpStatus } : {}), created_at: new Date().toISOString(), prompt_version: PROMPT_VERSION,
     }
     await tx(async (c) => { await c.query('SELECT dorobus.record_growth_llm_call($1, $2, $3::jsonb)', [runId, randomUUID(), JSON.stringify(meta)]) }).catch(() => {})

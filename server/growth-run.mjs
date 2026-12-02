@@ -5,8 +5,9 @@
 import { createGrowthAnalysis } from './growth-analysis.mjs'
 import { DEFAULT_MODEL } from './void-demo.mjs'
 
-const url = process.env.DOROBUS_DATABASE_URL, apiKey = process.env.GEMINI_API_KEY
-if (!url || !apiKey) { console.error('DOROBUS_DATABASE_URL, GEMINI_API_KEY가 필요해요'); process.exit(1) }
+const url = process.env.DOROBUS_DATABASE_URL
+const { apiKey, model } = llmConfig(process.env, DEFAULT_MODEL)
+if (!url || !apiKey) { console.error('DOROBUS_DATABASE_URL과 LLM 키(GEMINI_API_KEY 또는 DEEPSEEK_API_KEY)가 필요해요'); process.exit(1) }
 const { default: pg } = await import('pg')
 const pool = new pg.Pool({ connectionString: url, max: 2 })
 const withClient = async (fn) => { const c = await pool.connect(); try { return await fn(c) } finally { c.release() } }
@@ -14,7 +15,7 @@ const tx = (fn) => withClient(async (c) => {
   await c.query('BEGIN')
   try { const out = await fn(c); await c.query('COMMIT'); return out } catch (e) { await c.query('ROLLBACK'); throw e }
 })
-const growth = createGrowthAnalysis({ tx, withClient, apiKey, model: process.env.GEMINI_MODEL || DEFAULT_MODEL })
+const growth = createGrowthAnalysis({ tx, withClient, apiKey, model })
 let ids = process.argv.slice(2).filter((a) => !a.startsWith('--'))
 if (process.argv.includes('--pending')) {
   ids = (await pool.query(`SELECT r.id FROM dorobus.repair_runs r WHERE r.phase = 'completed' AND r.analysis_status IN ('pending', 'failed')
