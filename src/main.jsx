@@ -17,6 +17,7 @@ import CharacterGallery from './pages/CharacterGallery.jsx'
 import MissionPreview from './pages/MissionPreview.jsx'
 import Courses from './pages/Courses.jsx'
 import Store from './pages/Store.jsx'
+import Growth from './pages/Growth.jsx'
 import DemoPanel, { JumpRedirect } from './components/DemoPanel.jsx'
 import './styles.css'
 
@@ -44,6 +45,7 @@ ReactDOM.createRoot(document.getElementById('root')).render(
           <Route path="/store" element={<RequireAuth><Store /></RequireAuth>} />
           <Route path="/courses" element={<RequireAuth><Courses /></RequireAuth>} />
           <Route path="/play" element={<RequireAuth><Play /></RequireAuth>} />
+          <Route path="/growth" element={<RequireAuth><Growth /></RequireAuth>} />
           <Route path="/repair/:caseId?" element={<RequireAuth><Navigate to="/myroom" replace /></RequireAuth>} />
           <Route path="/visit/:id" element={<RequireAuth><Visit /></RequireAuth>} />
           <Route path="/dev/world" element={import.meta.env.DEV ? <React.Suspense fallback={<p>미리보기 준비 중…</p>}><WorldPreview /></React.Suspense> : <Navigate to="/" replace />} />

@@ -205,6 +205,21 @@ export default function Dashboard() {
           <span className="go">입장 →</span>
         </button>
 
+        <button className="card feature growth-entry" onClick={() => navigate('/growth')}>
+          <span className="feature-icon growth-ic" aria-hidden="true">
+            <svg viewBox="0 0 64 64" width="56" height="56">
+              <rect x="10" y="36" width="10" height="16" rx="3" fill="#B9D3FF" />
+              <rect x="27" y="26" width="10" height="26" rx="3" fill="#8DB6FF" />
+              <rect x="44" y="14" width="10" height="38" rx="3" fill="#2F7BFF" />
+            </svg>
+          </span>
+          <span className="feature-text">
+            <strong>성장 리포트</strong>
+            <small>고장 수리 기록으로 본 관찰력, 추론력, 실험 설계, 생각 수정, 끈기</small>
+          </span>
+          <span className="go">보기 →</span>
+        </button>
+
         <section className="card lesson">
           <span className="eyebrow-s">오늘의 수업{lesson.teacher && <span className="teacher-chip">강사님 수업</span>}</span>
           <h3>{lesson.title}</h3>

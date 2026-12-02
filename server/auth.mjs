@@ -8,6 +8,7 @@ import { promisify } from 'node:util'
 import { validateSignup } from '../src/accounts.js'
 import { applyFriendOp, FRIEND_OPS } from '../src/game/friendOps.js'
 import { createRepairLog, REPAIR_ROUTES } from './repair-log.mjs'
+import { createGrowthReport } from './growth-report.mjs'
 import { createGrowthAnalysis } from './growth-analysis.mjs'
 
 const scryptAsync = promisify(scrypt)
@@ -209,7 +210,7 @@ export function createAuth(databaseUrl, { secureCookie = true, gemini = null } =
     })
   }
 
-  const actions = { login, signup, logout, session, saveState, players, friend, ...createRepairLog(tx, { onComplete: growth.schedule }) }
+  const actions = { login, signup, logout, session, saveState, players, friend, ...createGrowthReport(query), ...createRepairLog(tx, { onComplete: growth.schedule }) }
   // 요청 하나 처리: { status, body, cookie? }
   async function handle(route, input, token) {
     const r = ROUTES[route]
@@ -238,6 +239,7 @@ export const ROUTES = {
   '/api/state': { action: 'saveState', signedIn: true, limit: STATE_LIMIT + 1024, by: 'session' },
   '/api/players': { action: 'players', signedIn: true, limit: 1024, by: 'session' },
   '/api/friend': { action: 'friend', signedIn: true, limit: 1024, by: 'session' },
+  '/api/growth': { action: 'growthReport', signedIn: true, limit: 1024, by: 'session' },
   // 수리 미션 행동 기록 (server/repair-log.mjs)
   ...Object.fromEntries(Object.entries(REPAIR_ROUTES).map(([path, action]) => [path, { action, signedIn: true, limit: 8192, by: 'session' }])),
 }
