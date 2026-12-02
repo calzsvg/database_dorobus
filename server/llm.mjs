@@ -15,25 +15,37 @@ export async function callJson({ apiKey, model, system, payload, schema, tempera
   let httpStatus = null, usage = { input: 0, output: 0 }, text = null
   try {
     if (provider === 'deepseek') {
-      // DeepSeek JSON 모드는 스키마를 강제하지 않으므로, 스키마를 지시문에 붙이고 결과를 그대로 파싱한다
-      const response = await fetcher('https://api.deepseek.com/chat/completions', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${apiKey}` },
-        signal: AbortSignal.timeout(timeout),
-        body: JSON.stringify({
-          model,
-          messages: [
-            { role: 'system', content: `${system}\n\n# 출력 형식\n아래 JSON 스키마에 맞는 json 객체 하나로만 답하세요. 다른 글은 쓰지 마세요.\n${JSON.stringify(schema)}` },
-            { role: 'user', content: JSON.stringify(payload) },
-          ],
-          temperature, max_tokens: maxOutputTokens, response_format: { type: 'json_object' }, stream: false,
-        }),
-      })
-      httpStatus = response.status
-      const body = response.ok ? await response.json() : null
-      const u = body?.usage
-      if (u) usage = { input: u.prompt_tokens ?? 0, output: u.completion_tokens ?? 0, ...(u.prompt_cache_hit_tokens != null ? { cached: u.prompt_cache_hit_tokens } : {}) }
-      text = body?.choices?.[0]?.message?.content ?? null
+      // DeepSeek JSON 모드는 스키마를 강제하지 않으므로 스키마를 지시문에 붙인다.
+      // JSON 모드가 가끔 빈칸만 돌려주는 경우가 있어, 그때는 JSON 모드를 끄고 한 번 더 묻는다(사용량은 합산)
+      const messages = [
+        { role: 'system', content: `${system}
+
+# 출력 형식
+아래 JSON 스키마에 맞는 json 객체 하나로만 답하세요. 다른 글은 쓰지 마세요.
+${JSON.stringify(schema)}` },
+        { role: 'user', content: JSON.stringify(payload) },
+      ]
+      for (const jsonMode of [true, false]) {
+        const response = await fetcher('https://api.deepseek.com/chat/completions', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${apiKey}` },
+          signal: AbortSignal.timeout(timeout),
+          body: JSON.stringify({ model, messages, temperature, max_tokens: maxOutputTokens, stream: false, ...(jsonMode ? { response_format: { type: 'json_object' } } : {}) }),
+        })
+        httpStatus = response.status
+        const body = response.ok ? await response.json() : null
+        const u = body?.usage
+        if (u) usage = { input: usage.input + (u.prompt_tokens ?? 0), output: usage.output + (u.completion_tokens ?? 0), cached: (usage.cached ?? 0) + (u.prompt_cache_hit_tokens ?? 0) }
+        const content = body?.choices?.[0]?.message?.content ?? ''
+        if (jsonMode) text = content
+        else if (content.includes('{')) text = content.slice(content.indexOf('{'), content.lastIndexOf('}') + 1) // 코드 블록, 앞뒤 글 제거
+        else {
+          // JSON 없이 평문으로만 답한 경우: 문자열 칸 하나짜리 응답(보이드 대화)이면 그 평문을 그 칸에 넣는다
+          const only = schema?.required?.length === 1 && schema.properties?.[schema.required[0]]?.type === 'string' ? schema.required[0] : null
+          text = only && content.trim() ? JSON.stringify({ [only]: content.trim() }) : ''
+        }
+        if (!response.ok || text.trim()) break
+      }
     } else {
       const response = await fetcher(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`, {
         method: 'POST',

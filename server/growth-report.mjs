@@ -4,28 +4,28 @@ import { RULE_VERSION } from '../database/v3/growth/reference/growth-score.mjs'
 
 const AXES = [
   { axis: 'observation', label: '관찰력', what: '혼자 찾은 단서 / 사건의 단서' },
-  { axis: 'reasoning', label: '추론력', what: '근거 있는 원인 주장 / 원인 주장' },
+  { axis: 'reasoning', label: '추론력', what: '원인의 근거로 든 단서 / 정답 원인을 지지하는 단서' },
   { axis: 'experiment', label: '실험 설계', what: '한 가지만 바꿔 확인 / 작업대 시험' },
-  { axis: 'revision', label: '생각 수정', what: '근거 있는 수정 / 오답 판정' },
-  { axis: 'persistence', label: '끈기(자기 주도)', what: '새 시도 / 새 시도 + 정답 요청' },
+  { axis: 'revision', label: '생각 수정', what: '근거로 걸러 낸 오답 원인 / 오답 원인' },
+  { axis: 'persistence', label: '끈기(자기 주도)', what: '도움 없이 넘긴 단계 / 조사, 가설, 수리' },
 ]
 
 // 성향 문장 조각. and/but은 앞에 올 때, adn은 "~ 성향"을 꾸밀 때
 const STRENGTH = {
   observation: { and: '단서를 빠짐없이 스스로 찾아보고', but: '단서를 빠짐없이 스스로 찾아보지만', adn: '단서를 빠짐없이 스스로 찾아보는', tip: '결론을 내리기 전에 단서를 꼼꼼히 모아요.' },
-  reasoning: { and: '확인한 단서를 근거로 원인을 설명하고', but: '확인한 단서를 근거로 원인을 설명하지만', adn: '확인한 단서를 근거로 원인을 설명하는', tip: '원인을 말할 때 어떤 단서 때문인지 함께 말해요.' },
+  reasoning: { and: '여러 단서를 근거로 원인을 설명하고', but: '여러 단서를 근거로 원인을 설명하지만', adn: '여러 단서를 근거로 원인을 설명하는', tip: '원인을 말할 때 그렇게 생각한 단서를 여러 개 함께 말해요.' },
   experiment: { and: '고칠 때 한 가지씩 바꿔 확인하고', but: '고칠 때 한 가지씩 바꿔 확인하지만', adn: '고칠 때 한 가지씩 바꿔 확인하는', tip: '고치기 전에 무엇을 바꿔 볼지 먼저 말하고, 한 가지씩 바꿔요.' },
-  revision: { and: '틀리면 새 단서를 보고 생각을 고치고', but: '틀리면 새 단서를 보고 생각을 고치지만', adn: '틀리면 새 단서를 보고 생각을 고치는', tip: '틀린 뒤 새 단서를 찾아 생각을 바꿔요.' },
-  persistence: { and: '막혀도 답을 묻지 않고 스스로 시도하고', but: '막혀도 답을 묻지 않고 스스로 시도하지만', adn: '막혀도 답을 묻지 않고 스스로 시도하는', tip: '막혀도 정답을 묻지 않고 스스로 다시 시도해요.' },
+  revision: { and: '다른 가능성도 직접 확인해 걸러 내고', but: '다른 가능성도 직접 확인해 걸러 내지만', adn: '다른 가능성도 직접 확인해 걸러 내는', tip: '다른 원인일 가능성도 직접 확인해서 걸러 내요.' },
+  persistence: { and: '도움 없이 끝까지 스스로 해내고', but: '도움 없이 끝까지 스스로 해내지만', adn: '도움 없이 끝까지 스스로 해내는', tip: '조사부터 수리까지 정답이나 도움을 묻지 않고 스스로 해내요.' },
   asking: { and: '궁금한 것을 먼저 묻고 직접 확인하고', but: '궁금한 것을 먼저 묻고 직접 확인하지만', adn: '궁금한 것을 먼저 묻고 직접 확인하는', tip: '궁금한 것을 보이드에게 먼저 묻고, 들은 곳을 직접 확인해요.' },
 }
 const GROWTH = {
   observation: { adn: '단서를 충분히 모으기 전에 결론을 내리는', tip: '원인을 말하기 전에 단서를 몇 개 더 확인해 보면 좋아요.' },
-  reasoning: { adn: '근거 없이 원인을 짐작하기도 하는', tip: '원인을 말할 때 "어떤 단서를 봤더니"를 함께 말해 보면 좋아요.' },
+  reasoning: { adn: '원인을 말할 때 근거를 한두 개만 드는', tip: '원인을 말할 때 그렇게 생각한 단서를 더 찾아 함께 말해 보면 좋아요.' },
   experiment: { adn: '고칠 때 여러 가지를 한꺼번에 바꾸는', tip: '한 번에 한 가지만 바꿔 시험하면 무엇 때문에 고쳐졌는지 알 수 있어요.' },
   experimentSilent: { adn: '무엇을 확인할지 말하지 않고 바로 고쳐 보는', tip: '고치기 전에 "이것만 바꿔 볼게"처럼 확인할 것을 먼저 말해 보면 좋아요.' },
-  revision: { adn: '틀린 뒤 같은 생각을 되풀이하기도 하는', tip: '틀렸을 때는 새 단서를 하나 더 찾아본 뒤 다시 생각해 보면 좋아요.' },
-  persistence: { adn: '막히면 답을 먼저 찾는', tip: '정답을 묻기 전에 한 번 더 스스로 시도해 보면 좋아요.' },
+  revision: { adn: '한 가지 원인만 생각하고 다른 가능성은 확인하지 않는', tip: '다른 원인일 수도 있는지 한 번 더 확인해 보면 좋아요.' },
+  persistence: { adn: '막히면 도움이나 답을 먼저 찾는', tip: '정답이나 도움을 묻기 전에 한 번 더 스스로 시도해 보면 좋아요.' },
 }
 
 const ratio = (a) => (a && a.denominator > 0 ? a.numerator / a.denominator : null)
@@ -39,16 +39,18 @@ export function describe(byAxis, labels) {
     if (r('observation') >= 0.75) strengths.push('observation')
     else if (r('observation') < 0.45) growth.push('observation')
   }
-  if (r('reasoning') !== null) (r('reasoning') >= 0.67 ? strengths : growth).push('reasoning')
+  if (r('reasoning') !== null) { if (r('reasoning') >= 0.6) strengths.push('reasoning'); else if (r('reasoning') < 0.4) growth.push('reasoning') }
   if (r('experiment') !== null) {
     if (r('experiment') >= 0.5) strengths.push('experiment')
     else growth.push((byAxis.experiment.evidence ?? []).some((e) => /^changed_([2-9]|\d{2,})_controls$/.test(e.reason ?? '')) ? 'experiment' : 'experimentSilent')
   }
-  // 생각 수정은 절반이면 어느 쪽으로도 말하지 않는다
-  if (r('revision') !== null && r('revision') !== 0.5) (r('revision') > 0.5 ? strengths : growth).push('revision')
-  const asks = labels.filter((l) => l.intent === 'answer_request').length
-  if (asks > 0) growth.push('persistence')
-  else if (r('persistence') === 1) strengths.push('persistence')
+  // 생각 수정: 오답 원인을 모두 걸러 냈으면 강점, 절반도 못 걸렀으면 키울 점
+  if (r('revision') !== null) { if (r('revision') === 1) strengths.push('revision'); else if (r('revision') < 0.5) growth.push('revision') }
+  // 끈기: 세 단계 모두 도움 없이 넘겼으면 강점, 두 단계 이상에서 도움을 찾았으면 키울 점
+  if (r('persistence') !== null) {
+    const asked = (byAxis.persistence.evidence ?? []).filter((e) => e.reason === 'asked_for_help').length
+    if (r('persistence') === 1) strengths.push('persistence'); else if (asked >= 2) growth.push('persistence')
+  }
   if (labels.filter((l) => l.intent === 'information_request').length >= 3) strengths.push('asking')
   // 드물게 보이는 강점(실험 설계, 묻고 확인하기, 생각 수정)을 성향 문장 앞에 둔다
   const RANK = ['experiment', 'asking', 'revision', 'observation', 'reasoning', 'persistence']
@@ -93,11 +95,11 @@ export function createGrowthReport(query) {
       if (text && !picks.some((p) => p.text === text)) picks.push({ text, tag, tone })
     }
     const ev = (axis) => byAxis[axis]?.evidence ?? []
-    for (const e of ev('reasoning')) if (e.hit) { add(e.source, '단서를 근거로 든 원인 주장', 'good'); break }
+    for (const e of ev('reasoning')) if (e.hit && e.source) { add(e.source, '단서를 근거로 든 원인 주장', 'good'); break }
     for (const e of ev('experiment')) if (e.hit && e.proposal_id) { add(e.proposal_id, '한 가지만 바꾸자는 확인 제안', 'good'); break }
     for (const e of ev('revision')) if (e.hit && e.after_source) { add(e.after_source, '새 단서로 생각을 고친 말', 'good'); break }
-    for (const e of ev('persistence')) if (e.intent === 'answer_request') { add(e.source, '정답 요청', 'grow'); break }
-    for (const e of ev('reasoning')) if (!e.hit && e.source) { add(e.source, '근거 없는 원인 주장', 'grow'); break }
+    const intentOf = new Map(labels.map((l) => [l.message_id ? `message:${l.message_id}` : `attempt:${l.attempt_id}`, l.intent]))
+    for (const e of ev('persistence')) for (const src of e.sources ?? []) { add(src, intentOf.get(src) === 'answer_request' ? '정답 요청' : '도움 요청', 'grow'); break }
     for (const l of labels) if (l.intent === 'information_request') { add(`message:${l.message_id}`, '보이드에게 정보 요청', 'neutral'); break }
     const order = { good: 0, grow: 1, neutral: 2 }
     const quotes = picks.sort((a, b) => order[a.tone] - order[b.tone]).slice(0, 3)

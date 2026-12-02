@@ -4,8 +4,16 @@
 //    (v2는 이런 단서를 분모에서 빼서, 보이드나 힌트가 말한 만큼 아이마다 분모가 달라졌다).
 //  - 실험 설계: 분모 = 사건의 작업대 시험 수. 시험마다 처음 통과한 시도가 "직전과 한 가지만 바꿨고, 그 전에 그 한 가지를
 //    바꾸는 확인 방법을 말했는가"를 본다(v2는 실패한 시도 수에 따라 분모가 달라지고, 한꺼번에 바꿔 성공하면 기회 자체가 없었다).
-//  - 추론력, 생각 수정, 끈기·자기 주도는 아이가 한 주장, 받은 오답, 시도 수가 기회이므로 v2 그대로 둔다.
-export const RULE_VERSION = 'growth-rule-v2.1';
+// v2.2 (2026-12-02): 다섯 축 모두 분모를 평가 사전과 게임 구조로 고정한다. 같은 사건이면 누가 풀어도 분모가 같다.
+//  - 추론력: 분모 = 정답 원인을 지지하는 단서 수(eval_cause_support). 분자 = 정답 원인을 주장할 때 근거로 든 지지 단서(중복 제외).
+//    (v2.1까지는 아이가 한 원인 주장 수가 분모여서, 많이 말한 아이일수록 분모가 컸다)
+//  - 생각 수정: 분모 = 오답 원인 수(is_true_cause=false). 오답 원인마다 "근거로 걸러 냈는가": 그 원인을 반박하는 단서를
+//    스스로 확인했거나, 그 원인을 말했다가 오답 뒤 근거를 들어 다른 원인으로 바꿨거나, 그 원인이 아니라고 말했으면 인정.
+//    (v2.1까지는 받은 오답 수가 분모여서, 한 번도 안 틀린 아이는 기회가 없었다)
+//  - 끈기(자기 주도): 분모 = 사건의 3단계(조사, 가설, 수리). 단계 안에서 정답 요청, 도움 요청, 힌트 버튼 없이 넘어갔으면 인정.
+//    (v2.1까지는 원인 주장 수 + 정답 요청 수가 분모였다)
+//  - 분류가 애매한 발화가 걸리면 분모는 그대로 두고 그 칸을 검수 대상으로 표시한다(분모를 줄이지 않음).
+export const RULE_VERSION = 'growth-rule-v2.2';
 export const RUBRIC_VERSION = 'growth-rubric-v2';
 export const AXES = ['observation','reasoning','experiment','revision','persistence'];
 const unique = xs => [...new Set(xs)];
@@ -16,10 +24,11 @@ const same = (a,b) => JSON.stringify(stable(a)) === JSON.stringify(stable(b));
 const ref = (kind,id) => id == null ? null : `${kind}:${id}`;
 export const rating = (n,d,min) => d<min ? null : n===0 ? 1 : n*3<d ? 2 : n*3<d*2 ? 3 : 4;
 
-export function computeRunCounts({utterances=[], clues=[], discoveries=[], reveals=[], support={}, refutations={}, tests={}, trials=[], initialSettings={}, gameTests=[]}) {
+export function computeRunCounts({utterances=[], clues=[], discoveries=[], reveals=[], support={}, refutations={}, tests={}, trials=[], initialSettings={}, gameTests=[], causes=[], hints=[]}) {
   const result=Object.fromEntries(AXES.map(a=>[a,{numerator:0,denominator:0,excluded_count:0,excluded_reason:null,evidence:[]}]));
   const add=(axis,hit,evidence)=>{const r=result[axis];r.denominator++;r.numerator+=Number(hit);r.evidence.push({...evidence,hit});};
-  const exclude=(axis,reason,evidence={})=>{const r=result[axis];r.excluded_count++;r.evidence.push({...evidence,excluded:reason});};
+  // 분모는 세되 판단을 보류한다(검수 대상). 분모가 아이마다 달라지지 않게 v2.2부터는 exclude 대신 이것을 쓴다
+  const pending=(axis,reason,evidence={})=>{const r=result[axis];r.denominator++;r.excluded_count++;r.evidence.push({...evidence,excluded:reason});};
   const u=[...utterances].sort((a,b)=>Number(a.order)-Number(b.order));
   const byId=new Map(u.map(x=>[key(x),x]));
   const disc=new Map(discoveries.map(d=>[d.clue_key,d]));
@@ -41,18 +50,42 @@ export function computeRunCounts({utterances=[], clues=[], discoveries=[], revea
   const claims=x=>classified(x)&&x.label.cause_stance==='asserted'&&!!x.label.cause_code;
   const evidence=x=>unique([...(x.label.explicit_evidence??[]),...(x.selected_evidence??[])]).filter(k=>known(k,x.order)).sort();
   const backed=x=>evidence(x).some(k=>(support[x.label.cause_code]??[]).includes(k))&&!(refutations[x.label.cause_code]??[]).some(k=>known(k,x.order));
-  const seenClaims=new Map();
-  // 2/5. Reasoning and independent attempts: count a new cause/evidence combination once across chat/submission.
-  for(const x of u){
-    if(!classified(x)){exclude('reasoning','classification_uncertain',{source:key(x)});exclude('persistence','classification_uncertain',{source:key(x)});continue;}
-    if(claims(x)){
-      const ev={source:key(x),cause:x.label.cause_code,clues:evidence(x)};
-      const seen=seenClaims.get(x.label.cause_code);
-      if(seen&&!ev.clues.some(c=>!seen.has(c))){exclude('reasoning','duplicate_claim',ev);exclude('persistence','duplicate_claim',ev);continue;}
-      seenClaims.set(x.label.cause_code,new Set([...(seen??[]),...ev.clues]));add('reasoning',backed(x),ev);add('persistence',true,ev);
-    }else if(x.label.cause_stance==='asserted'){
-      exclude('reasoning','unmapped_cause',{source:key(x)});exclude('persistence','unmapped_cause',{source:key(x)});
-    }else if(x.label.intent==='answer_request') add('persistence',false,{source:key(x),intent:'answer_request'});
+  const trueCauses=causes.filter(c=>c.is_true_cause).map(c=>c.cause_code);
+  const wrongCauses=causes.filter(c=>!c.is_true_cause).map(c=>c.cause_code);
+
+  // 2. Reasoning (v2.2): one opportunity per clue that supports a true cause.
+  //    Hit when the child cited it (known at that time) in a claim of that true cause.
+  const uncertain=u.filter(x=>!classified(x));
+  for(const cause of trueCauses){
+    const claimsOf=u.filter(x=>claims(x)&&x.label.cause_code===cause);
+    for(const k of unique(support[cause]??[]).sort()){
+      const by=claimsOf.find(x=>evidence(x).includes(k));
+      if(by){add('reasoning',true,{cause,clue_key:k,source:key(by)});continue;}
+      if(uncertain.some(x=>(x.label?.explicit_evidence??[]).includes(k)||(x.selected_evidence??[]).includes(k))){pending('reasoning','classification_uncertain',{cause,clue_key:k});continue;}
+      add('reasoning',false,{cause,clue_key:k,reason:claimsOf.length?'not_cited':'true_cause_not_claimed'});
+    }
+  }
+
+  // 5. Persistence (v2.2): three stages per case. A stage counts when the child got through it
+  //    without asking for the answer, asking for help, or pressing the hint button.
+  const attempts=u.filter(x=>x.kind==='attempt').sort((a,b)=>Number(a.order)-Number(b.order));
+  const correct=attempts.find(x=>x.verdict==='correct');
+  const lastTrial=[...trials].sort((a,b)=>Number(b.order)-Number(a.order))[0];
+  const firstAttempt=attempts[0]?.order??null, correctAt=correct?.feedback_order??correct?.order??null;
+  const stages=[
+    {stage:'investigate',from:0,to:firstAttempt,reached:firstAttempt!=null},
+    {stage:'hypothesis',from:firstAttempt,to:correctAt,reached:correctAt!=null},
+    {stage:'repair',from:correctAt,to:lastTrial?.order??null,reached:gameTests.length>0&&gameTests.every(k=>trials.some(t=>t.test_key===k&&t.passed))},
+  ];
+  const within=(o,s)=>s.from!=null&&Number(o)>Number(s.from)&&(s.to==null||Number(o)<=Number(s.to));
+  for(const st of stages){
+    const ev={stage:st.stage};
+    if(!st.reached){add('persistence',false,{...ev,reason:'not_reached'});continue;}
+    const asks=u.filter(x=>within(x.order,st)&&classified(x)&&['answer_request','hint_request'].includes(x.label.intent));
+    const pressed=hints.filter(h=>h.requested&&within(h.order,st));
+    if(asks.length||pressed.length){add('persistence',false,{...ev,reason:'asked_for_help',sources:asks.map(key),hints:pressed.length});continue;}
+    if(u.some(x=>within(x.order,st)&&!classified(x))){pending('persistence','classification_uncertain',ev);continue;}
+    add('persistence',true,ev);
   }
 
   // 3. Experiment (v2.1): one opportunity per bench test of the case. Look at the first passing attempt of each test:
@@ -71,18 +104,25 @@ export function computeRunCounts({utterances=[], clues=[], discoveries=[], revea
     const fits=x=>{const def=tests[x.label?.test_code];return classified(x)&&def?.controlled&&(!def.game_test_key||def.game_test_key===testKey)&&same([...def.changed_controls].sort(),changed);};
     const proposal=changed.length===1?span.find(fits):null;
     const evx={...ev,trial_id:t.id,baseline_trial_id:prev?.id??null,changed_controls:changed,proposal_id:proposal?key(proposal):null};
-    if(!proposal&&changed.length===1&&span.some(x=>!classified(x))){exclude('experiment','proposal_uncertain',evx);continue;}
+    if(!proposal&&changed.length===1&&span.some(x=>!classified(x))){pending('experiment','proposal_uncertain',evx);continue;}
     add('experiment',!!proposal,{...evx,reason:proposal?null:changed.length!==1?'changed_'+changed.length+'_controls':'no_matching_proposal'});
   }
 
-  // 4. Revision: feedback must precede the next independent cause; unknown old cause is not a revision opportunity.
-  for(const x of u.filter(x=>x.kind==='attempt'&&x.verdict==='wrong')){
-    const ev={source:key(x),before_cause:x.label?.cause_code??null};
-    if(!claims(x)||x.feedback_order==null){exclude('revision','old_cause_or_feedback_unknown',ev);continue;}
-    const next=u.find(y=>before(x.feedback_order,y.order)&&(!classified(y)||y.label?.cause_stance==='asserted'));
-    if(!next){exclude('revision','no_next_claim',ev);continue;}
-    if(!claims(next)){exclude('revision','next_claim_uncertain',ev);continue;}
-    add('revision',next.label.cause_code!==x.label.cause_code&&backed(next),{...ev,after_source:key(next),after_cause:next.label.cause_code,clues:evidence(next)});
+  // 4. Revision (v2.2): one opportunity per wrong cause in the dictionary. Hit when the child ruled it out with evidence:
+  //    checked a refuting clue on their own, moved from it to another cause with evidence after a wrong verdict, or denied it.
+  const selfFound=k=>{const d=disc.get(k);return !!d&&!told(k).some(r=>before(r.order,d.order));};
+  for(const cause of wrongCauses){
+    const ev={cause};
+    // 직접 말했다가 고친 경우를 먼저 본다(아이가 생각을 바꾼 근거 발화를 남기기 위해)
+    const wrongClaim=u.find(x=>x.kind==='attempt'&&x.verdict==='wrong'&&claims(x)&&x.label.cause_code===cause&&x.feedback_order!=null);
+    const next=wrongClaim&&u.find(y=>before(wrongClaim.feedback_order,y.order)&&claims(y)&&y.label.cause_code!==cause);
+    if(next&&backed(next)){add('revision',true,{...ev,how:'revised_with_evidence',source:key(wrongClaim),after_source:key(next),after_cause:next.label.cause_code,clues:evidence(next)});continue;}
+    const refuted=(refutations[cause]??[]).filter(selfFound);
+    if(refuted.length){add('revision',true,{...ev,how:'checked_refuting_clue',clues:refuted});continue;}
+    const denied=u.find(x=>classified(x)&&x.label.cause_stance==='denied'&&x.label.cause_code===cause);
+    if(denied){add('revision',true,{...ev,how:'denied',source:key(denied)});continue;}
+    if(wrongClaim&&!next&&uncertain.some(y=>before(wrongClaim.feedback_order,y.order))){pending('revision','next_claim_uncertain',{...ev,source:key(wrongClaim)});continue;}
+    add('revision',false,{...ev,reason:wrongClaim?'not_revised_with_evidence':'not_ruled_out'});
   }
   for(const a of AXES)if(result[a].denominator===0)result[a].excluded_reason='no_eligible_opportunity';
   return result;
@@ -119,8 +159,10 @@ export async function loadRunInput(c,runId,analysisId){
   for(const s of (await c.query(`SELECT cause_code,refuting_clues FROM dorobus.eval_causes WHERE content_version_id=$1`,[cv])).rows)refutations[s.cause_code]=s.refuting_clues;
   for(const t of (await c.query(`SELECT test_code,is_controlled,game_test_key,changed_controls FROM dorobus.eval_tests WHERE content_version_id=$1`,[cv])).rows)tests[t.test_code]={controlled:t.is_controlled,game_test_key:t.game_test_key,changed_controls:t.changed_controls};
   const initialSettings=Object.fromEntries(Object.entries(run.public_body?.controls??{}).map(([k,v])=>[k,v.initial]));
+  const causes=(await c.query(`SELECT cause_code,is_true_cause FROM dorobus.eval_causes WHERE content_version_id=$1 ORDER BY cause_code`,[cv])).rows;
+  const hints=(await c.query(`SELECT event_order AS "order",trigger_kind='requested' AS requested FROM dorobus.repair_hint_events WHERE run_id=$1`,[runId])).rows;
   const gameTests=(await c.query(`SELECT test_key FROM dorobus.repair_tests WHERE content_version_id=$1 ORDER BY display_order`,[cv])).rows.map(r=>r.test_key);
-  return {utterances,clues,discoveries,reveals,support,refutations,tests,trials,initialSettings,gameTests};
+  return {utterances,clues,discoveries,reveals,support,refutations,tests,trials,initialSettings,gameTests,causes,hints};
 }
 
 // Must use a single DB client and transaction: publish all five axes together.
