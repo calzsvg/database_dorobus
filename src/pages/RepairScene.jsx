@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import RepairSet, { Sprite } from './RepairSet.jsx'
+import ZoomLayer, { zoomFocus } from './ZoomLayer.jsx'
 
 // 장면 속 물건은 무료 에셋이다.
 // Kenney(CC0): 컨베이어, 톱니, 상자, 경광등, 화살표, 선물 상자, 구슬 (public/repair/kenney)
@@ -607,7 +608,8 @@ const locations = {
   car: '마이룸 차고',
 }
 
-export default function RepairScene({ item, settings, trial, inspected, field, known = [], finished = false, stage = false }) {
+// zoom: 확대 연출 상태(game/zoomFx.js의 fx). 없으면 그림을 그대로 그린다
+export default function RepairScene({ item, settings, trial, inspected, field, known = [], finished = false, stage = false, zoom = null }) {
   const [frame, setFrame] = useState(null)
   const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches
   const animate = Boolean(trial && !reduceMotion && !finished)
@@ -632,14 +634,14 @@ export default function RepairScene({ item, settings, trial, inspected, field, k
   const status = testing ? progress < 1 ? '시험 중' : trial.ok ? '통과' : '재점검'
     : trial && progress < 1 ? '작동 중' : null
 
-  const art = <>
+  const art = <ZoomLayer zoom={zoom} focus={zoomFocus(item.id, settings, trial, inspected, progress)}>
     {item.id !== 'coaster' && item.id !== 'sign' && <RepairSet id={item.id} />}
     <Scene settings={settings} trial={trial} inspected={inspected} field={field} known={known} progress={progress} />
-  </>
+  </ZoomLayer>
   const caption = <figcaption><span>{locations[item.id]}</span>{status && <b data-failed={testing && progress >= 1 && !trial.ok}>{status}</b>}</figcaption>
   if (stage) return (
     <figure className={`repair-scene repair-scene-stage repair-scene-${item.id}`}>
-      <svg className="repair-stage-main" viewBox="0 0 420 158" preserveAspectRatio="xMidYMid meet" role="img" aria-label={`${item.district} 장치 작동 그림`}>{art}</svg>
+      <svg className="repair-stage-main" data-dim={zoom?.dim || undefined} viewBox="0 0 420 158" preserveAspectRatio="xMidYMid meet" role="img" aria-label={`${item.district} 장치 작동 그림`}>{art}</svg>
       {caption}
     </figure>
   )
