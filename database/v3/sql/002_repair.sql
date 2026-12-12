@@ -217,6 +217,8 @@ CREATE TABLE dorobus.repair_attempt_evidence (
  FOREIGN KEY(run_id,content_version_id,clue_key)
   REFERENCES dorobus.repair_clue_discoveries(run_id,content_version_id,clue_key)
 );
+-- 성장 지표 계산 시 도전별 선택 근거 조회 최적화(WHERE run_id). 기본키는 attempt_id로 시작해 run_id 조회에 쓰이지 않는다
+CREATE INDEX repair_attempt_evidence_run_idx ON dorobus.repair_attempt_evidence(run_id);
 COMMENT ON TABLE dorobus.repair_attempt_evidence IS '한 제출에서 학생이 근거로 선택한 단서 한 개. 근거 타당성 점수가 아님';
 
 -- partial이라도 이번에 새로 인정된 문제는 별도 행으로 남긴다.
