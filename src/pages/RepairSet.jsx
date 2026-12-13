@@ -72,10 +72,7 @@ export default function RepairSet({ id, dusk }) {
     case 'delivery':
       return <Indoor floor={122} />
     case 'safari':
-      return <>
-        <Outdoor />
-        {[300, 330, 360, 390].map((x) => <Sprite key={x} name="fence" x={x} y={38} w={30} />)}
-      </>
+      return <Outdoor /> // 울타리는 동물 앞에 오도록 장면(RepairScene)에서 그린다
     case 'coaster':
       return <Outdoor dusk={dusk} />
     case 'carousel':

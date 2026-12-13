@@ -21,6 +21,43 @@ const image = (id) => `${ART}${id}.svg`
 // API가 없는 곳(정적 호스팅)이나 실패하면 게임 규칙만으로 답한다
 const aiVoice = true
 const ANIMATED = ['run', 'repeat', 'kids', 'ledoff', 'floor']
+// 사파리: 글로만 나오던 점검과 기록도 확대 장면으로 보여 준 뒤 결과를 말한다
+const SAFARI_VIEWS = ['rear', 'battery', 'tire', 'weight', 'log']
+// 사파리 대화창: 하려는 행동을 입력하면 버튼을 누르지 않아도 그 조사나 시험을 바로 보여 준다(시연용).
+// 대화 기록이 먼저 남고 그다음 설정 변경과 시험이 남으므로, 실험 계획을 말한 뒤 실행한 순서가 그대로 기록된다
+const DOING = /확인|점검|재 ?볼|재 ?보|재자|재어|살펴|봐|볼래|볼게|보자|달려|달리|물어|열어|알아/u
+const SAFARI_FIELD_ACTIONS = [
+  ['cargo', /사육사/u],
+  ['guide2', /가이드.*(요즘|최근|달라|바뀌|무슨 일)|(요즘|최근|달라|바뀌).*가이드/u],
+  ['guide', /가이드/u],
+  ['weight', /무게|저울|몇 ?kg|킬로/u],
+  ['battery', /배터리|충전/u],
+  ['tire', /바퀴|타이어|공기/u],
+  ['log', /승객|손님|탄 사람|기록/u],
+  ['rear', /옆에서|옆모습|차체|뒤쪽|내려앉/u],
+  ['run', /달려|달리|주행|운행|출발|평지|언덕/u],
+]
+// 받침이 있으면 첫째 조사, 없으면 둘째 조사 (로는 ㄹ받침에도 로)
+const josa = (word, withFinal, without) => {
+  const code = word.charCodeAt(word.length - 1) - 0xAC00
+  if (code < 0 || code > 11171) return word + without
+  const final = code % 28
+  return word + (final && !(without.endsWith('로') && final === 8) ? withFinal : without)
+}
+function safariBenchAction(input, settings) {
+  const next = { ...settings }
+  const food = /먹이|상자|짐/u.test(input)
+  if (food && /내리|빼|꺼내|옮기|따로|벨트로|벨트에|벨트 위/u.test(input)) next.cargo = 1
+  else if (food && /다시 (싣|실)|차에 (싣|실)|짐칸에 (싣|실|넣)/u.test(input)) next.cargo = 0
+  if (/출발 ?쪽/u.test(input)) next.direction = 0
+  else if (/동물 ?구역 ?쪽|동물 쪽/u.test(input) && /방향|벨트/u.test(input)) next.direction = 1
+  else if (/방향/u.test(input) && /바꾸|바꿔|반대|돌려/u.test(input)) next.direction = settings.direction ? 0 : 1
+  let test = null
+  if (/달려|달리|주행|언덕|올라/u.test(input)) test = 0
+  else if (/배달|보내|보낼|운반해|도착/u.test(input)) test = 1
+  const changed = Object.keys(next).filter(id => next[id] !== settings[id])
+  return changed.length || test !== null ? { next, changed, test } : null
+}
 const fieldPrompts = {
   food: '어떤 재료부터 떨어지는지 같이 보자.',
   carousel: '빈 상태로 한 바퀴 돌려 보자. 멈춘 자리를 기억해 둬.',
@@ -170,7 +207,7 @@ function CasePlay({ item, records, investigation, surface, save, onComplete, onB
   const animate = (ok, done, kind, index, ms = null) => {
     if (running) return
     setRunning(true)
-    const duration = ms ?? (item.id === 'food' || item.id === 'coaster' ? 3000 : 2200)
+    const duration = ms ?? (item.id === 'food' || item.id === 'coaster' ? 3000 : item.id === 'safari' ? 3600 : 2200)
     const run = { start: performance.now(), duration, ok, kind, index }
     setTrial(run)
     timer.current = window.setTimeout(() => {
@@ -184,6 +221,11 @@ function CasePlay({ item, records, investigation, surface, save, onComplete, onB
       // 말로 결과를 알려 주지 않고 장면을 보여 준다. 끝나면 무엇을 봤는지 적어 보게 한다
       say(clue.watch.prompt)
       animate(false, () => record(clue, known.includes(clue.id) ? '다시 봤어. 아까 적은 것과 같았어?' : '무엇을 봤어? 수첩에 본 것을 적어 두자.'), clue.id, null, clue.watch.ms)
+      return
+    }
+    if (item.id === 'safari' && SAFARI_VIEWS.includes(clue.id)) {
+      say('가까이서 살펴볼게. 잘 봐.')
+      animate(false, () => record(clue), clue.id, null, 2800)
       return
     }
     if (ANIMATED.includes(clue.id) || (item.id === 'food' && clue.id === 'delay') || (item.id === 'parade' && ['route', 'hill'].includes(clue.id))) {
@@ -299,8 +341,8 @@ function CasePlay({ item, records, investigation, surface, save, onComplete, onB
     save({ thoughts })
     log.current.notes(thoughts)
   }
-  const test = (index) => {
-    const ok = trialResult(item, settings, index)
+  const test = (index, current = settings, before = verified) => {
+    const ok = trialResult(item, current, index)
     animate(ok, () => {
       log.current.trial(index, ok)
       if (!ok) {
@@ -310,8 +352,8 @@ function CasePlay({ item, records, investigation, surface, save, onComplete, onB
         if (item.problems) {
           // 일부만 해결했으면 해결한 문제는 인정하고 남은 문제를 알려 준다
           const keys = item.testControls[index]
-          const done = keys.filter(key => isTarget(item.controls[key], settings[key])).map(key => item.controls[key].label)
-          const left = keys.filter(key => !isTarget(item.controls[key], settings[key])).map(key => item.controls[key].label)
+          const done = keys.filter(key => isTarget(item.controls[key], current[key])).map(key => item.controls[key].label)
+          const left = keys.filter(key => !isTarget(item.controls[key], current[key])).map(key => item.controls[key].label)
           message = `${done.length ? `좋아! ${done.join(', ')} 문제는 해결했어. ` : ''}이제 남은 문제: ${left.join(', ')}. 가진 부품으로 해결할 방법을 골라 봐.`
         }
         say(message)
@@ -322,7 +364,7 @@ function CasePlay({ item, records, investigation, surface, save, onComplete, onB
         }
         return
       }
-      const next = [...new Set([...verified, index])]
+      const next = [...new Set([...before, index])]
       setVerified(next)
       save({ verified: next })
       say(item.pass)
@@ -334,16 +376,44 @@ function CasePlay({ item, records, investigation, surface, save, onComplete, onB
       }
     }, 'test', index)
   }
-  const adjust = (id, value) => {
-    if (running || settings[id] === Number(value)) return
-    const next = { ...settings, [id]: Number(value) }
-    const stillVerified = verified.filter(index => item.testControls?.[index] && !item.testControls[index].includes(id))
+  const applySettings = (next, changed) => {
+    const stillVerified = verified.filter(index => item.testControls?.[index] && !changed.some(id => item.testControls[index].includes(id)))
     setSettings(next)
     setVerified(stillVerified)
     log.current.adjust(next)
     setTrial(null)
-    say('설정을 바꿨어요. 아래에서 시험해 보세요.')
     save({ settings: next, verified: stillVerified })
+    return stillVerified
+  }
+  const adjust = (id, value) => {
+    if (running || settings[id] === Number(value)) return
+    applySettings({ ...settings, [id]: Number(value) }, [id])
+    say('설정을 바꿨어요. 아래에서 시험해 보세요.')
+  }
+  // 사파리 대화창의 행동 입력을 실제 조사, 설정 변경, 시험으로 옮긴다. 처리했으면 보이드의 답을 돌려준다
+  const chatAction = (input) => {
+    if (item.id !== 'safari' || running || /왜|까[?？]?$|까요/u.test(input)) return null
+    if (phase === 'field') {
+      if (!DOING.test(input) || /때문|같아|아닐까|탓/u.test(input)) return null
+      const id = SAFARI_FIELD_ACTIONS.find(([, pattern]) => pattern.test(input))?.[0]
+      const clue = item.clueList.find(candidate => candidate.id === id)
+      if (!clue || !isVisible(clue)) return null
+      return { text: clue.npc ? `좋아, ${clue.npc}에게 물어보자.` : `좋아, ‘${clue.label}’ 해 볼게.`, run: () => inspect(clue) }
+    }
+    if (phase === 'bench') {
+      const action = safariBenchAction(input, settings)
+      if (!action) return null
+      const said = action.changed.map(id => `${josa(item.controls[id].label, '을', '를')} ‘${josa(item.controls[id].options[action.next[id]], '’으로', '’로')} 바꾸고`)
+      const testName = action.test !== null ? item.tests[action.test] : null
+      return {
+        text: testName ? `좋아, ${said.join(' ')} ‘${testName}’ 시험을 해 볼게. 잘 봐!` : `좋아, ${said.join(', ').replace(/바꾸고$/u, '바꿨어')}. 이제 시험해 보자.`,
+        run: () => {
+          const stillVerified = action.changed.length ? applySettings(action.next, action.changed) : verified
+          if (testName) test(action.test, action.next, stillVerified)
+        },
+      }
+    }
+    return null
   }
   // 퍼레이드: 가진 부품으로만 해결 방법을 고를 수 있다
   const optionLocked = (spec, index) => {
@@ -356,6 +426,13 @@ function CasePlay({ item, records, investigation, surface, save, onComplete, onB
     input = input.trim()
     if (!input || pendingQuestion.current) return
     if (!quick) setQuestion('')
+    const action = !quick && chatAction(input)
+    if (action) {
+      setChat(previous => [...previous.slice(-7), { input, reply: { text: action.text } }])
+      log.current.chat(input, 'typed', action.text)
+      action.run()
+      return
+    }
     // 게임 상태로 바로 답할 수 있는 것(시험 중, 지금 설정값)은 규칙으로, 나머지는 Gemini 보이드가 답한다
     let reply = voidReply(input, item, known, facts)
     let fixed = false

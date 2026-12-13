@@ -583,3 +583,16 @@
 .repair-scene.repair-scene-stage .repair-stage-main {
   overflow: visible; filter: none; -webkit-mask-image: none; mask-image: none;
 }
+
+/* 사파리 장면: 평소에도 동물과 구름, 새가 조금씩 움직인다 */
+@keyframes sf-sway { 0%, 100% { transform: rotate(-4deg); } 50% { transform: rotate(5deg); } }
+@keyframes sf-ear { 0%, 100% { transform: scaleX(1); } 50% { transform: scaleX(.7); } }
+@keyframes sf-trunk { 0%, 100% { transform: rotate(0deg); } 50% { transform: rotate(16deg); } }
+@keyframes sf-cloud { from { transform: translateX(-40px); } to { transform: translateX(60px); } }
+@keyframes sf-bird { 0% { transform: translate(-80px, 6px); } 50% { transform: translate(160px, -6px); } 100% { transform: translate(400px, 4px); } }
+.repair-scene .sf-sway { animation: sf-sway 3.2s ease-in-out infinite; }
+.repair-scene .sf-ear { animation: sf-ear 1.6s ease-in-out infinite; }
+.repair-scene .sf-trunk { animation: sf-trunk 2.4s ease-in-out infinite; }
+.repair-scene .sf-cloud { animation: sf-cloud 18s ease-in-out infinite alternate; }
+.repair-scene .sf-bird { animation: sf-bird 12s linear infinite; }
+@media (prefers-reduced-motion: reduce) { .repair-scene .sf-sway, .repair-scene .sf-ear, .repair-scene .sf-trunk, .repair-scene .sf-cloud, .repair-scene .sf-bird { animation: none; } }
