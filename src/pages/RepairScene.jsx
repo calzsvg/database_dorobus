@@ -233,65 +233,116 @@ function Carousel({ settings, trial, field, known, progress }) {
 }
 
 // 사파리: 직접 그린 투어 차량, 동물 구역, 운반 벨트. 평소에도 동물과 구름이 조금씩 움직인다(CSS)
-const SAFARI_HILL = [[40, 99], [138, 99], [254, 57], [369, 47]]
+// 언덕 길: 평지에서 부드럽게 올라가 동물 구역 쪽 고원으로 이어진다. 값은 길 표면의 높이
+const hillY = (x) => {
+  if (x <= 116) return 99
+  if (x <= 270) { const u = (x - 116) / 154; return 99 - 47 * u * u * (3 - 2 * u) }
+  return 52 - 6 * (x - 270) / 124
+}
+const HILL_PTS = Array.from({ length: 251 }, (_, i) => [-40 + i * 2, hillY(-40 + i * 2)]) // 화면 밖까지 이어진다
+const HILL_LEN = HILL_PTS.slice(1).reduce((acc, [x, y], i) => [...acc, acc[i] + Math.hypot(x - HILL_PTS[i][0], y - HILL_PTS[i][1])], [0])
+const HILL_D = 'M' + HILL_PTS.map(([x, y]) => `${x} ${y.toFixed(2)}`).join(' L')
+// 차가 움직이는 구간: x 60에서 출발해 x 372(동물 구역 앞)에 도착한다
+const hillAt = (x) => HILL_LEN[Math.round((x + 40) / 2)] / HILL_LEN.at(-1)
+const CAR_FROM = hillAt(60)
+const CAR_TO = hillAt(372)
 const SAFARI_VIEWS = ['rear', 'battery', 'tire', 'weight', 'log']
 const easeInOut = (t) => t < .5 ? 4 * t * t * t : 1 - (-2 * t + 2) ** 3 / 2
 // 길이 기준으로 길 위의 위치와 기울기를 구한다
 function alongHill(s) {
-  const segments = SAFARI_HILL.slice(1).map((point, i) => {
-    const [x0, y0] = SAFARI_HILL[i]
-    return { x0, y0, dx: point[0] - x0, dy: point[1] - y0, length: Math.hypot(point[0] - x0, point[1] - y0) }
-  })
-  const total = segments.reduce((sum, seg) => sum + seg.length, 0)
-  let rest = clamp(s) * total
-  for (const seg of segments) {
-    if (rest <= seg.length || seg === segments.at(-1)) {
-      const f = Math.min(1, rest / seg.length)
-      return { x: seg.x0 + seg.dx * f, y: seg.y0 + seg.dy * f, angle: Math.atan2(seg.dy, seg.dx) * 180 / Math.PI, dist: clamp(s) * total }
-    }
-    rest -= seg.length
-  }
+  const total = HILL_LEN.at(-1)
+  const d = clamp(s) * total
+  let i = HILL_LEN.findIndex(length => length >= d)
+  i = Math.max(1, i < 0 ? HILL_LEN.length - 1 : i)
+  const [x0, y0] = HILL_PTS[i - 1], [x1, y1] = HILL_PTS[i]
+  const f = (d - HILL_LEN[i - 1]) / ((HILL_LEN[i] - HILL_LEN[i - 1]) || 1)
+  return { x: x0 + (x1 - x0) * f, y: y0 + (y1 - y0) * f, angle: Math.atan2(y1 - y0, x1 - x0) * 180 / Math.PI, dist: d }
+}
+// 언덕 땅과 흙길
+function SafariHill() {
+  const ground = `${HILL_D} L460 124 L-40 124 Z`
+  return <g>
+    <defs>
+      <linearGradient id="sf-ground" x1="0" y1="40" x2="0" y2="124" gradientUnits="userSpaceOnUse">
+        <stop offset="0" stopColor="#3f9f5c" />
+        <stop offset=".72" stopColor="#3a9d5d" stopOpacity=".85" />
+        <stop offset="1" stopColor="#3a9d5d" stopOpacity="0" />
+      </linearGradient>
+    </defs>
+    <path d={ground} fill="url(#sf-ground)" />
+    {/* 비탈면의 흙과 돌, 풀 */}
+    <path d="M150 104 Q190 92 236 72 Q250 70 262 66 L270 82 Q230 96 170 112 Z" fill="#7a5a3c" opacity=".22" />
+    {[[176, 104, 3], [214, 96, 2.4], [246, 86, 2.8], [300, 70, 2.2], [340, 74, 3]].map(([cx, cy, r]) => <ellipse key={cx} cx={cx} cy={cy} rx={r * 1.4} ry={r} fill="#9a917f" stroke="#6b6457" strokeWidth=".5" />)}
+    {[[62, 112], [128, 111], [196, 108], [282, 92], [366, 86]].map(([x, y]) => <path key={x} d={`M${x} ${y} l2 -5 l1.5 5 l2 -6 l1.5 6`} stroke="#1f7a43" strokeWidth="1.1" fill="none" strokeLinecap="round" />)}
+    {/* 흙길: 아래 그림자, 길 면, 바퀴 자국 */}
+    <path d={HILL_D} transform="translate(0 4.6)" stroke="#6e5034" strokeWidth="6" fill="none" strokeLinecap="round" strokeLinejoin="round" />
+    <path d={HILL_D} transform="translate(0 2.6)" stroke="#d8bd8a" strokeWidth="5.6" fill="none" strokeLinecap="round" strokeLinejoin="round" />
+    <path d={HILL_D} transform="translate(0 1.6)" stroke="#b89a68" strokeWidth=".7" strokeDasharray="5 3" fill="none" opacity=".8" />
+    <path d={HILL_D} transform="translate(0 3.8)" stroke="#b89a68" strokeWidth=".7" strokeDasharray="4 4" fill="none" opacity=".7" />
+    <path d={HILL_D} stroke="#f2e4c2" strokeWidth=".9" fill="none" />
+  </g>
 }
 // 무거우면 평지는 달리지만 오르막 중간에서 멈추고 조금 뒤로 밀린다. 멈춘 동안 바퀴는 돌지 않는다(헛돌지 않음)
 function safariDrive(t, heavy) {
   if (!heavy) return { s: easeInOut(t), shake: 0, strain: t < 1 ? .35 : 0 }
-  if (t < .6) return { s: .56 * (1 - (1 - t / .6) ** 2), shake: 0, strain: .3 + t }
-  if (t < .84) return { s: .56, shake: Math.sin(t * 160) * .9, strain: 1 }
-  return { s: .56 - .05 * easeOut((t - .84) / .16), shake: 0, strain: .4 }
+  if (t < .6) return { s: .46 * (1 - (1 - t / .6) ** 2), shake: 0, strain: .3 + t }
+  if (t < .84) return { s: .46, shake: Math.sin(t * 160) * .9, strain: 1 }
+  return { s: .46 - .045 * easeOut((t - .84) / .16), shake: 0, strain: .4 }
 }
 
-// 사파리 투어 차량(직접 그림). 바퀴 바닥이 (0, 0). sag만큼 차체 뒤쪽이 내려앉는다
+// 사파리 투어 지프(직접 그림). 바퀴 바닥이 (0, 0), 오른쪽을 본다. sag만큼 차체 뒤쪽이 내려앉는다
 function TourCar({ x, y, angle = 0, wheel = 0, sag = 0, shake = 0, cargo = false, num = 3, scale = 1, puff = 0, phase = 0 }) {
-  const Wheel = ({ cx }) => <g transform={`translate(${cx} -4.6) rotate(${wheel})`}>
-    <circle r="4.6" fill="#2b2f3a" />
-    <circle r="2.4" fill="#b9b2a3" />
-    <path d="M-2.4 0H2.4M0 -2.4V2.4" stroke="#6b6457" strokeWidth=".9" />
+  const Wheel = ({ cx }) => <g transform={`translate(${cx} -6)`}>
+    <circle r="6" fill="#23262d" />
+    <circle r="3.3" fill="#c9c3b3" stroke="#6b6457" strokeWidth=".5" />
+    <g transform={`rotate(${wheel})`}>
+      {[0, 72, 144, 216, 288].map(a => <circle key={a} cx={2.1 * Math.cos(a * Math.PI / 180)} cy={2.1 * Math.sin(a * Math.PI / 180)} r=".55" fill="#6b6457" />)}
+    </g>
+    <circle r="1" fill="#6b6457" />
   </g>
   return <g transform={`translate(${x} ${y}) rotate(${angle}) scale(${scale})`}>
     <g transform={`translate(${shake} ${-Math.abs(shake) * .4})`}>
-      <ellipse cx="0" cy=".6" rx="22" ry="2" fill="#000" opacity=".16" />
+      <ellipse cx="0" cy=".4" rx="25" ry="1.8" fill="#000" opacity=".18" />
       {puff > 0 && [0, 1, 2].map(i => {
         const k = (phase * 5 + i / 3) % 1
-        return <circle key={i} cx={-24 - k * 13} cy={-8 - k * 9} r={1.4 + k * 4.2} fill="#d9d4ca" opacity={(1 - k) * .75 * puff} />
+        return <circle key={i} cx={-29 - k * 13} cy={-9 - k * 9} r={1.4 + k * 4.2} fill="#d9d4ca" opacity={(1 - k) * .75 * puff} />
       })}
-      <g transform={`rotate(${-sag} 13 -6)`}>
+      <g transform={`rotate(${-sag} 15 -6)`}>
+        {/* 뒤 스페어타이어 */}
+        <circle cx="-27" cy="-15" r="4.6" fill="#23262d" />
+        <circle cx="-27" cy="-15" r="2.3" fill="#c9c3b3" />
         {cargo && <g>
-          <Crate x={-19} y={-27} />
-          <Crate x={-12} y={-27} />
-          <Crate x={-15.5} y={-35} />
+          <Crate x={-25} y={-27.5} />
+          <Crate x={-17.5} y={-27.5} />
+          <Crate x={-21.5} y={-35.5} />
         </g>}
-        <path d="M-22 -7 V-16 Q-22 -18 -20 -18 H9 L14 -25 H20 Q22 -25 22 -23 V-7 Z" fill="#d9b46a" stroke={ink} strokeWidth="1.1" strokeLinejoin="round" />
-        <path d="M10.5 -18 L14.6 -23.5 H19.5 V-18 Z" fill="#cfe9f2" stroke={ink} strokeWidth=".7" />
-        <rect x="-22" y="-12.5" width="44" height="2.6" fill="#5c7a3a" />
-        {[-17, -11, -5].map(cx => <rect key={cx} x={cx} y="-17" width="2.6" height="2.6" rx=".6" fill="#3f5a2a" opacity=".55" />)}
-        <rect x="-4" y="-31" width="20" height="2.4" rx="1.2" fill="#4f6b3a" />
-        <path d="M-2 -28.6 V-18 M14 -28.6 V-25" stroke="#4f6b3a" strokeWidth="1.4" />
-        <circle cx="3.5" cy="-14.5" r="4.3" fill="#fffaf0" stroke={ink} strokeWidth=".8" />
-        <text x="3.5" y="-12.4" textAnchor="middle" fontSize="6" fontWeight="900" fill={ink}>{num}</text>
-        <circle cx="21" cy="-15" r="1.5" fill="#ffe9a8" stroke={ink} strokeWidth=".5" />
-        <rect x="-23" y="-9.5" width="2.4" height="2.4" rx=".5" fill={coral} />
+        {/* 차양 기둥과 앞유리 */}
+        <path d="M-14 -19.5 V-31 M-1 -19.5 V-31" stroke="#3d4a2c" strokeWidth="1.5" strokeLinecap="round" />
+        <path d="M9.5 -19.5 L12.6 -31.4 L14.6 -31.4 L11.6 -19.5 Z" fill="#cfe9f2" stroke="#3d4a2c" strokeWidth="1" strokeLinejoin="round" />
+        {/* 운전사 */}
+        <rect x="-.5" y="-26" width="2.6" height="7" rx="1" fill="#6e5a3e" />
+        <circle cx="5" cy="-23.6" r="2.6" fill="#a8744a" />
+        <path d="M1.8 -25.4 Q5 -28.6 8.2 -25.4 Z" fill="#e9dcb6" stroke="#8a7a52" strokeWidth=".4" />
+        <path d="M5.5 -21 L9 -19.5" stroke="#2b5a7a" strokeWidth="2" strokeLinecap="round" />
+        {/* 줄무늬 차양 */}
+        <rect x="-16.5" y="-34" width="32" height="3.2" rx="1.4" fill="#4f6b3a" />
+        {Array.from({ length: 9 }, (_, i) => <path key={i} d={`M${-16 + i * 3.6} -30.8 a1.8 1.8 0 0 0 3.6 0 Z`} fill={i % 2 ? '#4f6b3a' : '#efe3bd'} />)}
+        {/* 차체: 휠하우스가 파인 옆모습 */}
+        <path d="M-26 -8 V-17 Q-26 -19.5 -23.5 -19.5 H23 Q26.5 -19.5 26.5 -16 V-8 H22.5 A7.5 7.5 0 0 0 7.5 -8 H-7.5 A7.5 7.5 0 0 0 -22.5 -8 Z"
+          fill="#d8b25c" stroke={ink} strokeWidth="1" strokeLinejoin="round" />
+        <path d="M-25.6 -17.2 H26" stroke="#f0d892" strokeWidth="1" opacity=".9" />
+        <path d="M-26 -11.2 H-22.8 M-7.2 -11.2 H7.2 M22.8 -11.2 H26.5" stroke="#6b7f3a" strokeWidth="2.2" />
+        <path d="M-6 -19.5 V-9 M8.5 -19.5 V-9" stroke="#9a7a3a" strokeWidth=".7" />
+        <circle cx="1.2" cy="-14.6" r="3.8" fill="#fffaf0" stroke={ink} strokeWidth=".7" />
+        <text x="1.2" y="-12.7" textAnchor="middle" fontSize="5.4" fontWeight="900" fill={ink}>{num}</text>
+        {/* 보닛, 전조등, 범퍼 */}
+        <path d="M12 -19.5 H25" stroke="#b8923f" strokeWidth=".8" />
+        <rect x="24.4" y="-18.2" width="2.4" height="6" rx=".8" fill="#4a4a3a" />
+        <circle cx="25.4" cy="-16.2" r="1.5" fill="#ffe9a8" stroke={ink} strokeWidth=".4" />
+        <rect x="23.5" y="-9.8" width="5.6" height="2.6" rx="1.2" fill="#555b63" />
+        <rect x="-28.6" y="-9.8" width="4.6" height="2.6" rx="1.2" fill="#555b63" />
       </g>
-      <Wheel cx={-13} /><Wheel cx={13} />
+      <Wheel cx={-15} /><Wheel cx={15} />
     </g>
   </g>
 }
@@ -341,9 +392,31 @@ function Animals({ happy = 0, eating = false }) {
     })}
   </g>
 }
-// 벨트 위를 흐르는 줄무늬: 벨트가 실제로 돌아가는 것처럼 보이게
-function BeltMotion({ x, y, width, offset }) {
-  return <line x1={x + 4} y1={y + 6.5} x2={x + width - 4} y2={y + 6.5} stroke="#f3e6c4" strokeWidth="1.6" strokeDasharray="3 7" strokeDashoffset={offset} opacity=".75" />
+// 먹이 운반 벨트(직접 그림): 다리와 프레임, 양 끝 롤러. offset만큼 벨트 면과 롤러가 돈다
+function SafariBelt({ x, y, width, offset = 0, toZone = true, arrows = true }) {
+  const legs = Array.from({ length: Math.floor(width / 52) + 1 }, (_, i) => x + 10 + i * ((width - 20) / Math.floor(width / 52)))
+  const roll = -offset * 18
+  return <g>
+    {legs.map(lx => <g key={lx}>
+      <path d={`M${lx} ${y + 9} L${lx - 3} ${y + 19} M${lx} ${y + 9} L${lx + 3} ${y + 19}`} stroke="#4b5159" strokeWidth="1.6" strokeLinecap="round" />
+    </g>)}
+    <ellipse cx={x + width / 2} cy={y + 20} rx={width / 2 + 6} ry="2" fill="#000" opacity=".12" />
+    {/* 벨트 몸체: 위 벨트 면, 옆 프레임 */}
+    <rect x={x} y={y} width={width} height="10" rx="5" fill="#2b2f36" />
+    <line x1={x + 4} y1={y + 1.6} x2={x + width - 4} y2={y + 1.6} stroke="#5d646e" strokeWidth="2.2" strokeDasharray="1.6 4.4" strokeDashoffset={offset} />
+    <rect x={x + 3} y={y + 3.4} width={width - 6} height="5.2" rx="2.6" fill="#8b949e" stroke="#4b5159" strokeWidth=".7" />
+    <line x1={x + 6} y1={y + 4.4} x2={x + width - 6} y2={y + 4.4} stroke="#c9d0d7" strokeWidth=".7" />
+    {arrows && Array.from({ length: 6 }, (_, i) => {
+      const cx = x + 30 + i * ((width - 60) / 5)
+      return <path key={i} d={toZone ? `M${cx - 2} ${y + 4.4} l3 1.6 l-3 1.6` : `M${cx + 2} ${y + 4.4} l-3 1.6 l3 1.6`} stroke="#ffd166" strokeWidth="1.2" fill="none" strokeLinecap="round" strokeLinejoin="round" />
+    })}
+    {/* 양 끝 롤러 */}
+    {[x + 5, x + width - 5].map(cx => <g key={cx} transform={`translate(${cx} ${y + 5})`}>
+      <circle r="5.4" fill="#b9c1c9" stroke="#3a3f46" strokeWidth="1" />
+      <g transform={`rotate(${roll})`}><path d="M-3.4 0 H3.4 M0 -3.4 V3.4" stroke="#5d646e" strokeWidth="1.1" /></g>
+      <circle r="1.2" fill="#3a3f46" />
+    </g>)}
+  </g>
 }
 
 function Safari({ settings, trial, inspected, field, known, progress }) {
@@ -353,8 +426,8 @@ function Safari({ settings, trial, inspected, field, known, progress }) {
   const beltTest = kind === 'test' && trial.index === 1
   const t = hillTest ? progress : 0
   const drive = safariDrive(t, heavy)
-  const pos = alongHill(.07 + drive.s * .93) // 출발점은 길 시작보다 조금 안쪽
-  const wheel = pos.dist / 4.6 * 180 / Math.PI
+  const pos = alongHill(CAR_FROM + drive.s * (CAR_TO - CAR_FROM))
+  const wheel = pos.dist / 6 * 180 / Math.PI
   const arrived = hillTest && !heavy && progress >= .98
   // 짐칸은 열어 봐야 보이고, 차체가 내려앉은 것은 옆에서 봐야 보인다
   const showCargo = heavy && (!field || known.includes('cargo') || known.includes('weight'))
@@ -362,7 +435,7 @@ function Safari({ settings, trial, inspected, field, known, progress }) {
   // 배달 시험: 동물 구역 쪽이면 상자가 먹이통까지 가고, 출발 쪽이면 반대로 가서 떨어진다
   const toZone = settings.direction === 1
   const bt = beltTest ? progress : 0
-  const boxX = toZone ? 70 + 292 * clamp(bt / .8) : 70 - 22 * clamp(bt / .35)
+  const boxX = toZone ? 72 + 296 * clamp(bt / .8) : 72 - 26 * clamp(bt / .35)
   const fall = !toZone && bt > .35 ? easeOut(clamp((bt - .35) / .4)) : 0
   const fed = beltTest && toZone && bt >= .8
   const beltOffset = beltTest ? (toZone ? -1 : 1) * progress * 260 : 0
@@ -376,20 +449,20 @@ function Safari({ settings, trial, inspected, field, known, progress }) {
     <Caption x={292} y={14} color={mint}>동물 구역</Caption>
     <Animals happy={happy} eating={fed} />
     {[300, 330, 360, 390].map(x => <Sprite key={x} name="fence" x={x} y={38} w={30} />)}
-    <Road points={SAFARI_HILL} width={12} />
+    <SafariHill />
     {/* 먹이통: 벨트 끝 */}
-    <path d="M368 116 H404 L400 129 H372 Z" fill="#8a5a3a" stroke="#4a3020" strokeWidth="1" />
-    <path d="M371 116 Q386 109 401 116" fill="#e3c66e" opacity={fed || !field ? 1 : .55} />
-    <Belt x={55} y={120} width={310} reverse={!toZone} arrows={!field || known.includes('cargo')} />
-    <BeltMotion x={55} y={120} width={310} offset={beltOffset} />
-    {!heavy && !(fed && bt > .86) && <g transform={`translate(${boxX} ${114 + fall * 40}) rotate(${-fall * 80})`} opacity={1 - fall}>
+    <path d="M370 121 H406 L402 136 H374 Z" fill="#8a5a3a" stroke="#4a3020" strokeWidth="1" />
+    <path d="M370 126 H406 M372 131 H404" stroke="#6b4428" strokeWidth=".8" />
+    <path d="M373 121 Q388 113 403 121" fill="#e3c66e" opacity={fed || !field ? 1 : .55} />
+    <SafariBelt x={52} y={124} width={314} offset={beltOffset} toZone={toZone} arrows={!field || known.includes('cargo')} />
+    {!heavy && !(fed && bt > .86) && <g transform={`translate(${boxX} ${118 + fall * 40}) rotate(${-fall * 80})`} opacity={1 - fall}>
       <Crate x={-6} y={-6} size={12} />
     </g>}
-    <TourCar x={pos.x} y={pos.y + 4} angle={pos.angle} wheel={wheel} shake={drive.shake} cargo={showCargo}
+    <TourCar x={pos.x} y={pos.y} angle={pos.angle} wheel={wheel} shake={drive.shake} cargo={showCargo}
       sag={showSag ? 5 : 0} puff={hillTest && progress < 1 ? drive.strain : 0} phase={progress} />
-    {hillTest && heavy && progress > .62 && progress < .9 && <text x={pos.x + 4} y={pos.y - 30} textAnchor="middle" fontSize="10" fontWeight="900" fill={coral}
+    {hillTest && heavy && progress > .62 && progress < .9 && <text x={pos.x + 4} y={pos.y - 40} textAnchor="middle" fontSize="10" fontWeight="900" fill={coral}
       opacity={.5 + .5 * Math.abs(Math.sin(progress * 40))}>끼익…</text>}
-    {arrived && <text x={pos.x} y={pos.y - 32} textAnchor="middle" fontSize="10" fontWeight="900" fill={mint}>도착!</text>}
+    {arrived && <text x={pos.x} y={pos.y - 42} textAnchor="middle" fontSize="10" fontWeight="900" fill={mint}>도착!</text>}
     <Caption x={210} y={150}>먹이 전용 운반 벨트</Caption>
     {view && <SafariView view={view} p={p} />}
   </>
@@ -401,9 +474,9 @@ function SafariView({ view, p }) {
   const cars = [[1, 145], [2, 210], [3, 275]]
   if (view === 'rear') return <Panel>
     <Label x={210} y={22}>옆에서 본 세 차</Label>
-    <line x1="112" y1={89} x2={112 + 196 * Math.min(1, p * 1.5)} y2={89} stroke="#8a8170" strokeWidth="1.2" strokeDasharray="5 4" />
+    <line x1="108" y1={100} x2={108 + 204 * Math.min(1, p * 1.5)} y2={100} stroke="#8a8170" strokeWidth="1.2" strokeDasharray="5 4" />
     <line x1="110" y1="121" x2="310" y2="121" stroke="#8a8170" strokeWidth="2" />
-    {cars.map(([num, x]) => <TourCar key={num} x={x} y={121} num={num} scale={1.35} sag={num === 3 ? 6 * e : 0} />)}
+    {cars.map(([num, x]) => <TourCar key={num} x={x} y={121} num={num} scale={1.08} sag={num === 3 ? 6 * e : 0} />)}
     {cars.map(([num, x]) => <Label key={num} x={x} y={140}>{num}호차</Label>)}
   </Panel>
   if (view === 'battery') return <Panel>
