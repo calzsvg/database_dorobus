@@ -7,6 +7,8 @@ export const DEMO_STAGES = {
   start: { demoPark: true },
   // 시연 ① 마이룸: 자동차를 받았고 아직 고치기 전 → 자동차 수리 미션 → 운전면허증
   license: { introSeen: true, demoPark: true },
+  // 시연 연습: 자동차를 고쳐 운전면허증만 받은 상태 → 바로 축제 사건(사파리)부터 연습
+  licensed: { introSeen: true, carCheckDone: true, licenseGot: true, licenseDate: '2026-11-20', festivalRepairs: { car: true }, demoPark: true },
   // 시연 ② 축제 무대: 면허를 받고 축제 사건 6개를 마친 상태 → 개막 퍼레이드 대작전 → 원격 수리 자격증
   parade: {
     introSeen: true, carCheckDone: true, licenseGot: true, licenseDate: '2026-11-20',
@@ -37,9 +39,13 @@ export const ACCOUNTS = [
   { id: 'a4', password: '1234', birthDate: '2016-01-09', role: 'student', name: 'A4 학생', level: 1, cell: 800 },
   { id: 'a5', password: '1234', birthDate: '2014-09-30', role: 'student', name: 'A5 학생', level: 2, cell: 1200 },
   { id: 't1', password: '1234', birthDate: '1990-05-17', role: 'teacher', name: 'T1 강사', level: 5, cell: 5000 },
-  // 발표 시연용: d1은 시연 ① 운전면허, d2는 시연 ② 퍼레이드 상태로 시작. 프로필 메뉴와 🎬 버튼으로 두 시연 사이를 오갈 수 있다
-  { id: 'd1', password: '1234', birthDate: '2015-04-01', role: 'student', name: '시연 학생 1', level: 1, cell: 3000, preset: DEMO_STAGES.license },
-  { id: 'd2', password: '1234', birthDate: '2014-10-10', role: 'student', name: '시연 학생 2', level: 2, cell: 3000, preset: DEMO_STAGES.parade },
+  // 발표 시연 연습용: d1~d5 모두 운전면허만 받은 상태로 시작(DB 운전면허도 있어야 사파리 기록과 성장 리포트가 남는다).
+  // 프로필 메뉴와 🎬 버튼으로 시연 ① 운전면허, 시연 ② 퍼레이드 장면으로도 옮길 수 있다
+  { id: 'd1', password: '1234', birthDate: '2015-04-01', role: 'student', name: '시연 학생 1', level: 1, cell: 3000, preset: DEMO_STAGES.licensed },
+  { id: 'd2', password: '1234', birthDate: '2014-10-10', role: 'student', name: '시연 학생 2', level: 2, cell: 3000, preset: DEMO_STAGES.licensed },
+  { id: 'd3', password: '1234', birthDate: '2016-06-12', role: 'student', name: '시연 학생 3', level: 1, cell: 3000, preset: DEMO_STAGES.licensed },
+  { id: 'd4', password: '1234', birthDate: '2013-08-25', role: 'student', name: '시연 학생 4', level: 1, cell: 3000, preset: DEMO_STAGES.licensed },
+  { id: 'd5', password: '1234', birthDate: '2017-02-03', role: 'student', name: '시연 학생 5', level: 1, cell: 3000, preset: DEMO_STAGES.licensed },
   // 성장 지표 페르소나 실험용(database/v3/growth/personas.md): 팀원이 정해진 아이 역할로 자동차 → 사파리를 플레이한다.
   // 이 계정으로 시작한 수리 도전에는 서버가 repair_runs.persona_code를 붙인다. 자동차를 고치기 전 상태로 시작.
   ...Object.entries(PERSONAS).map(([code, x]) => ({ id: code.toLowerCase(), password: '1234', birthDate: x.birthDate, role: 'student', name: `${code} ${x.name} (${x.grade})`, level: 1, cell: 1000, preset: DEMO_STAGES.license, persona: code })),
